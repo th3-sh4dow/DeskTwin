@@ -20,12 +20,15 @@ class FilesScreen extends ConsumerStatefulWidget {
 class _FilesScreenState extends ConsumerState<FilesScreen> {
   bool _dragging = false;
 
-  Future<void> _pickAndSend() async {
+  Future<void> _pickAndSend(String? targetPeerId) async {
     final result = await FilePicker.pickFiles(allowMultiple: true);
     if (result == null) return;
     final paths = result.paths.whereType<String>().toList();
     if (paths.isNotEmpty) {
-      await ref.read(syncEngineProvider).sendFilesToPrimaryPeer(paths);
+      await ref.read(syncEngineProvider).sendFilesToPrimaryPeer(
+            paths,
+            peerDeviceId: targetPeerId,
+          );
     }
   }
 
@@ -51,6 +54,14 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
         ref.watch(pendingFileOffersProvider).valueOrNull ?? const [];
     final downloadDir = ref.watch(downloadDirectoryProvider).valueOrNull;
     final snap = ref.watch(engineSnapshotProvider).valueOrNull;
+    final sessions = snap?.sessions ?? const [];
+    final selectedId = ref.watch(selectedPeerIdProvider);
+    final selectedPeer = sessions.isEmpty
+        ? null
+        : sessions.firstWhere(
+            (s) => s.deviceId == selectedId,
+            orElse: () => sessions.first,
+          );
     final hasLive = snap?.hasLivePeer ?? false;
 
     final transfers = transfersAsync.valueOrNull ?? const [];
@@ -60,6 +71,38 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (sessions.length > 1) ...[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  const Text(
+                    'Send to: ',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textSecondary),
+                  ),
+                  ...sessions.map((s) {
+                    final badge =
+                        s.isUsb ? 'USB' : (s.isRelayed ? 'Relay' : 'LAN');
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        selected: selectedPeer?.deviceId == s.deviceId,
+                        onSelected: (_) => ref
+                            .read(selectedPeerIdProvider.notifier)
+                            .state = s.deviceId,
+                        label: Text('${s.name} ($badge)',
+                            style: const TextStyle(fontSize: 12)),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           // Drag & drop zone (works natively on Windows!)
           DropTarget(
             onDragEntered: (_) => setState(() => _dragging = true),
@@ -68,13 +111,14 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
               setState(() => _dragging = false);
               final paths = detail.files.map((f) => f.path).toList();
               if (paths.isNotEmpty) {
-                await ref
-                    .read(syncEngineProvider)
-                    .sendFilesToPrimaryPeer(paths);
+                await ref.read(syncEngineProvider).sendFilesToPrimaryPeer(
+                      paths,
+                      peerDeviceId: selectedPeer?.deviceId,
+                    );
               }
             },
             child: InkWell(
-              onTap: _pickAndSend,
+              onTap: () => _pickAndSend(selectedPeer?.deviceId),
               borderRadius: BorderRadius.circular(18),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),

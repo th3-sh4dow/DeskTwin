@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/formatters.dart';
@@ -100,7 +101,22 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final isWide = MediaQuery.of(context).size.width >= 760;
 
     if (isWide) {
-      return Scaffold(
+      return PopScope(
+      canPop: !Platform.isAndroid,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || !Platform.isAndroid) return;
+        if (_selectedIndex != 0) {
+          setState(() => _selectedIndex = 0);
+        } else {
+          // Minimize cleanly instead of destroying MainActivity (keeps screen share & sync alive!).
+          unawaited(
+            const MethodChannel('com.bicky.bickysync/remote')
+                .invokeMethod<void>('moveToBackground')
+                .catchError((_) {}),
+          );
+        }
+      },
+      child: Scaffold(
         body: Row(
           children: [
             NavigationRail(
@@ -184,6 +200,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             Expanded(child: pages[_selectedIndex]),
           ],
         ),
+      ),
       );
     }
 
@@ -198,7 +215,22 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       'Settings',
     ];
 
-    return Scaffold(
+    return PopScope(
+      canPop: !Platform.isAndroid,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || !Platform.isAndroid) return;
+        if (_selectedIndex != 0) {
+          setState(() => _selectedIndex = 0);
+        } else {
+          // Minimize cleanly instead of destroying MainActivity (keeps screen share & sync alive!).
+          unawaited(
+            const MethodChannel('com.bicky.bickysync/remote')
+                .invokeMethod<void>('moveToBackground')
+                .catchError((_) {}),
+          );
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(mobileTitles[_selectedIndex]),
         actions: [
@@ -287,6 +319,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         ],
       ),
+    ),
     );
   }
 }

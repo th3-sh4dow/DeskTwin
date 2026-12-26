@@ -20,8 +20,15 @@ class DashboardScreen extends ConsumerWidget {
     final profilesAsync = ref.watch(windowsNetworkProfilesProvider);
 
     final snap = snapshotAsync.valueOrNull;
+    final sessions = snap?.sessions ?? const [];
+    final selectedId = ref.watch(selectedPeerIdProvider);
     final hasLive = snap?.hasLivePeer ?? false;
-    final primary = snap?.primarySession;
+    final primary = sessions.isEmpty
+        ? null
+        : sessions.firstWhere(
+            (s) => s.deviceId == selectedId,
+            orElse: () => sessions.first,
+          );
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -233,7 +240,9 @@ class DashboardScreen extends ConsumerWidget {
                           border: Border.all(color: AppTheme.border),
                         ),
                         child: Text(
-                          'Port ${snap.boundPort ?? "—"}',
+                          sessions.length > 1
+                              ? '${sessions.length} devices · :${snap.boundPort ?? "—"}'
+                              : 'Port ${snap.boundPort ?? "—"}',
                           style: const TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 11,
@@ -243,6 +252,47 @@ class DashboardScreen extends ConsumerWidget {
                       ),
                   ],
                 ),
+                if (sessions.length > 1) ...[
+                  const SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: sessions.map((s) {
+                        final isSel = primary?.deviceId == s.deviceId;
+                        final badge = s.isUsb
+                            ? 'USB'
+                            : (s.isRelayed ? 'Relay' : 'LAN');
+                        final dotColor = s.isUsb
+                            ? const Color(0xFF34D399)
+                            : (s.isRelayed
+                                ? AppTheme.accentCyan
+                                : AppTheme.accent);
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            selected: isSel,
+                            onSelected: (_) => ref
+                                .read(selectedPeerIdProvider.notifier)
+                                .state = s.deviceId,
+                            avatar: Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: dotColor,
+                              ),
+                            ),
+                            label: Text(
+                              '${s.name} · $badge'
+                              '${s.lastRttMs != null ? " (${s.lastRttMs!.round()}ms)" : ""}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 Text(
                   hasLive && primary != null

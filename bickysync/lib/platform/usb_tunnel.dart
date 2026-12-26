@@ -3,6 +3,20 @@ import 'dart:io';
 
 import '../core/constants.dart';
 
+class UsbDeviceTunnel {
+  const UsbDeviceTunnel({
+    required this.serial,
+    required this.model,
+    required this.localPort,
+    required this.tunnelActive,
+  });
+
+  final String serial;
+  final String model;
+  final int localPort;
+  final bool tunnelActive;
+}
+
 class UsbTunnelStatus {
   const UsbTunnelStatus({
     required this.adbAvailable,
@@ -11,6 +25,7 @@ class UsbTunnelStatus {
     this.deviceSerial,
     this.deviceModel,
     this.localPort = SyncConstants.usbForwardPort,
+    this.devices = const <UsbDeviceTunnel>[],
   });
 
   static const UsbTunnelStatus unavailable = UsbTunnelStatus(
@@ -25,20 +40,29 @@ class UsbTunnelStatus {
   final String? deviceSerial;
   final String? deviceModel;
   final int localPort;
+  final List<UsbDeviceTunnel> devices;
+
+  List<int> get activePorts =>
+      devices.where((d) => d.tunnelActive).map((d) => d.localPort).toList();
 }
 
-/// Manages an automatic USB wired tunnel (`adb forward tcp:53328 tcp:53318`)
-/// on Windows so plugged-in Android phones get <1 ms latency, 40–100+ MB/s
-/// file transfers, and smooth 20–30 FPS remote screen control — zero Wi-Fi needed!
+/// Manages automatic multi-device USB wired tunnels on Windows:
+///   - Gives EVERY plugged-in Android phone its own local TCP port
+///     (53328, 53329, 53330, ...) using `adb -s <serial> forward`.
+///   - Also sets `adb -s <serial> reverse tcp:53328 tcp:53318` on each phone
+///     (safe because each phone has its own loopback namespace!).
+/// Result: 2+ phones can stay connected simultaneously over USB with <1 ms RTT
+/// and zero `more than one device` collisions!
 class UsbTunnelManager {
   UsbTunnelManager({required this.onTunnelReady});
 
-  final Future<void> Function(int localPort) onTunnelReady;
+  final Future<void> Function(List<int> localPorts) onTunnelReady;
 
   final StreamController<UsbTunnelStatus> _statusController =
       StreamController<UsbTunnelStatus>.broadcast();
 
   UsbTunnelStatus _status = UsbTunnelStatus.unavailable;
+  final Map<String, int> _portBySerial = <String, int>{};
   Timer? _pollTimer;
   String? _adbPath;
   bool _checking = false;
@@ -46,6 +70,18 @@ class UsbTunnelManager {
 
   Stream<UsbTunnelStatus> get statusStream => _statusController.stream;
   UsbTunnelStatus get status => _status;
+
+  int _allocatePort(String serial) {
+    final existing = _portBySerial[serial];
+    if (existing != null) return existing;
+    final used = _portBySerial.values.toSet();
+    var port = SyncConstants.usbForwardPort;
+    while (used.contains(port)) {
+      port++;
+    }
+    _portBySerial[serial] = port;
+    return port;
+  }
 
   Future<void> start() async {
     if (!Platform.isWindows) return;
@@ -77,6 +113,7 @@ class UsbTunnelManager {
       ).timeout(const Duration(seconds: 4));
 
       if (res.exitCode != 0) {
+        _portBySerial.clear();
         _update(const UsbTunnelStatus(
           adbAvailable: true,
           deviceAttached: false,
@@ -85,20 +122,23 @@ class UsbTunnelManager {
         return _status;
       }
 
-      String? serial;
-      String? model;
+      final detected = <({String serial, String model})>[];
       for (final raw in (res.stdout as String).split(RegExp(r'\r?\n'))) {
         final line = raw.trim();
         if (line.isEmpty || line.startsWith('List of devices')) continue;
         if (RegExp(r'\sdevice(\s|$)').hasMatch(line)) {
-          serial = line.split(RegExp(r'\s+')).first;
+          final serial = line.split(RegExp(r'\s+')).first;
           final modelMatch = RegExp(r'model:(\S+)').firstMatch(line);
-          model = modelMatch?.group(1)?.replaceAll('_', ' ');
-          break;
+          final model = modelMatch?.group(1)?.replaceAll('_', ' ') ?? serial;
+          detected.add((serial: serial, model: model));
         }
       }
 
-      if (serial == null) {
+      // Drop stale port assignments for unplugged devices.
+      final attachedSerials = detected.map((d) => d.serial).toSet();
+      _portBySerial.removeWhere((serial, _) => !attachedSerials.contains(serial));
+
+      if (detected.isEmpty) {
         _update(const UsbTunnelStatus(
           adbAvailable: true,
           deviceAttached: false,
@@ -107,39 +147,59 @@ class UsbTunnelManager {
         return _status;
       }
 
-      // Bidirectional USB TCP tunnels:
-      //   - PC -> Phone: PC 127.0.0.1:53328 -> Phone 127.0.0.1:53318 (adb forward)
-      //   - Phone -> PC: Phone 127.0.0.1:53328 -> PC 127.0.0.1:53318 (adb reverse)
-      final fwd = await Process.run(
-        adb,
-        <String>[
-          'forward',
-          'tcp:${SyncConstants.usbForwardPort}',
-          'tcp:${SyncConstants.defaultControlPort}',
-        ],
-      ).timeout(const Duration(seconds: 4));
+      final tunnels = <UsbDeviceTunnel>[];
+      for (final dev in detected) {
+        final localPort = _allocatePort(dev.serial);
+        final fwd = await Process.run(
+          adb,
+          <String>[
+            '-s',
+            dev.serial,
+            'forward',
+            'tcp:$localPort',
+            'tcp:${SyncConstants.defaultControlPort}',
+          ],
+        ).timeout(const Duration(seconds: 4));
 
-      await Process.run(
-        adb,
-        <String>[
-          'reverse',
-          'tcp:${SyncConstants.usbForwardPort}',
-          'tcp:${SyncConstants.defaultControlPort}',
-        ],
-      ).timeout(const Duration(seconds: 4));
+        await Process.run(
+          adb,
+          <String>[
+            '-s',
+            dev.serial,
+            'reverse',
+            'tcp:${SyncConstants.usbForwardPort}',
+            'tcp:${SyncConstants.defaultControlPort}',
+          ],
+        ).timeout(const Duration(seconds: 4));
 
-      final tunnelOk = fwd.exitCode == 0;
+        tunnels.add(UsbDeviceTunnel(
+          serial: dev.serial,
+          model: dev.model,
+          localPort: localPort,
+          tunnelActive: fwd.exitCode == 0,
+        ));
+      }
+
+      final activeTunnels = tunnels.where((t) => t.tunnelActive).toList();
+      final first = activeTunnels.isNotEmpty ? activeTunnels.first : tunnels.first;
+
       _update(UsbTunnelStatus(
         adbAvailable: true,
         deviceAttached: true,
-        tunnelActive: tunnelOk,
-        deviceSerial: serial,
-        deviceModel: model ?? serial,
-        localPort: SyncConstants.usbForwardPort,
+        tunnelActive: activeTunnels.isNotEmpty,
+        deviceSerial: first.serial,
+        deviceModel: tunnels.length == 1
+            ? first.model
+            : '${tunnels.length} USB phones',
+        localPort: first.localPort,
+        devices: tunnels,
       ));
 
-      if (tunnelOk && autoDial) {
-        await onTunnelReady(SyncConstants.usbForwardPort);
+      if (activeTunnels.isNotEmpty && autoDial) {
+        try {
+          await onTunnelReady(activeTunnels.map((t) => t.localPort).toList())
+              .timeout(const Duration(seconds: 10));
+        } catch (_) {}
       }
       return _status;
     } catch (_) {

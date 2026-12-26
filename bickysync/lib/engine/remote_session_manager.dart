@@ -29,6 +29,7 @@ class RemoteState {
     required this.isSharing,
     required this.target,
     required this.statusText,
+    this.peerDeviceId,
     this.sessionId,
     this.latestFrame,
     this.fps = 0,
@@ -45,6 +46,7 @@ class RemoteState {
   final bool isSharing;
   final String target; // 'pc' | 'phone'
   final String statusText;
+  final String? peerDeviceId;
   final String? sessionId;
   final RemoteFrame? latestFrame;
   final double fps;
@@ -65,7 +67,11 @@ class RemoteSessionManager {
     required this.getPeerAddress,
     required this.getPeerRelayInfo,
     required this.isRemoteControlAllowed,
-  });
+  }) {
+    if (Platform.isWindows) {
+      _channel.setMethodCallHandler(_handleNativeWindowsCall);
+    }
+  }
 
   final PeerTransport transport;
   final String localDeviceId;
@@ -101,6 +107,41 @@ class RemoteSessionManager {
 
   // Quality presets (balanced for smooth frame rate over Cloudflare & Wi-Fi)
   int qualityPreset = 1; // 0=Fast, 1=Balanced, 2=Sharp
+
+  // Windows scrcpy-style native floating phone window settings
+  bool scrcpyPopoutMode = true;
+  bool scrcpyAlwaysOnTop = false;
+  bool _scrcpyWindowOpen = false;
+  bool _scrcpyUpdating = false;
+  String _scrcpyTitle = 'BickySync Phone';
+
+  Future<dynamic> _handleNativeWindowsCall(MethodCall call) async {
+    if (call.method == 'onScrcpyInput') {
+      final raw = call.arguments;
+      if (raw is Map) {
+        final payload = <String, dynamic>{};
+        raw.forEach((k, v) => payload[k.toString()] = v);
+        sendInput(payload);
+      }
+    } else if (call.method == 'onScrcpyClosed') {
+      _scrcpyWindowOpen = false;
+      await stopAll();
+    }
+    return null;
+  }
+
+  Future<void> focusScrcpyWindow({int width = 720, int height = 1600}) async {
+    if (!Platform.isWindows) return;
+    try {
+      await _channel.invokeMethod<void>('openScrcpyWindow', <String, dynamic>{
+        'title': _scrcpyTitle,
+        'width': width,
+        'height': height,
+        'alwaysOnTop': scrcpyAlwaysOnTop,
+      });
+      _scrcpyWindowOpen = true;
+    } catch (_) {}
+  }
 
   Stream<RemoteState> get stateStream => _stateController.stream;
   RemoteState get state => _state;
@@ -182,6 +223,7 @@ class RemoteSessionManager {
       isViewing: true,
       isSharing: false,
       target: target,
+      peerDeviceId: peerDeviceId,
       sessionId: sessionId,
       statusText: 'Starting ${target == "pc" ? "PC" : "Phone"} screen stream…',
     ));
@@ -271,6 +313,18 @@ class RemoteSessionManager {
 
     final addr = getPeerAddress(peerDeviceId);
     if (addr == null) return;
+
+    // Cleanly notify previous viewer before switching if a second device takes over.
+    final prevPeer = _activePeerId;
+    final prevSid = _activeSessionId;
+    if (prevPeer != null && prevSid != null && prevPeer != peerDeviceId) {
+      sendControlMessage(prevPeer, <String, dynamic>{
+        'type': MsgType.remoteStatus,
+        'sessionId': prevSid,
+        'state': 'stopped',
+        'message': 'Screen session switched to another paired device',
+      });
+    }
 
     await _stopSharingOnly();
     _activePeerId = peerDeviceId;
@@ -457,10 +511,46 @@ class RemoteSessionManager {
             _frameCountWindow = 0;
             _fpsWindowStart = now;
           }
+          if (Platform.isWindows && target == 'phone' && scrcpyPopoutMode) {
+            final bytes = frame.binaryPayload!;
+            if (!_scrcpyWindowOpen) {
+              _scrcpyWindowOpen = true;
+              final addr = _activePeerId != null
+                  ? getPeerAddress(_activePeerId!)
+                  : null;
+              final mode = addr == null
+                  ? ''
+                  : (addr.isUsb
+                      ? 'USB Turbo'
+                      : (addr.isRelayed ? 'Relay' : 'LAN'));
+              _scrcpyTitle =
+                  mode.isEmpty ? 'BickySync Phone' : 'BickySync Phone · $mode';
+              unawaited(
+                focusScrcpyWindow(
+                  width: w > 0 ? w : 720,
+                  height: h > 0 ? h : 1600,
+                ),
+              );
+            }
+            if (!_scrcpyUpdating) {
+              _scrcpyUpdating = true;
+              unawaited(
+                _channel
+                    .invokeMethod<void>('updateScrcpyFrame', <String, dynamic>{
+                      'bytes': bytes,
+                      'width': w,
+                      'height': h,
+                    })
+                    .catchError((_) {})
+                    .whenComplete(() => _scrcpyUpdating = false),
+              );
+            }
+          }
           _update(RemoteState(
             isViewing: true,
             isSharing: false,
             target: target,
+            peerDeviceId: _activePeerId,
             sessionId: _activeSessionId,
             statusText: 'Live',
             fps: _currentFps,
@@ -486,14 +576,51 @@ class RemoteSessionManager {
     );
   }
 
-  Future<void> handleRemoteInput(Map<String, dynamic> msg) async {
+  Future<void> handleRemoteStop({
+    required String peerDeviceId,
+    required Map<String, dynamic> msg,
+  }) async {
+    final sid = msg['sessionId'] as String?;
+    // Ignore stale/other device stop frames so multi-device stays rock solid!
+    if (_activePeerId != null && _activePeerId != peerDeviceId) return;
+    if (sid != null && _activeSessionId != null && sid != _activeSessionId) {
+      return;
+    }
+    await stopAll(notifyPeer: false);
+  }
+
+  Future<void> handleRemoteInput({
+    required String peerDeviceId,
+    required Map<String, dynamic> msg,
+  }) async {
     if (!isRemoteControlAllowed()) return;
+    final sid = msg['sessionId'] as String?;
+    // If an active stream session exists, only accept input from that peer!
+    if (sid != null &&
+        _activeSessionId != null &&
+        (sid != _activeSessionId || peerDeviceId != _activePeerId)) {
+      return;
+    }
+    if (sid == null &&
+        _state.isSharing &&
+        _activePeerId != null &&
+        peerDeviceId != _activePeerId) {
+      return;
+    }
     try {
       await _channel.invokeMethod<void>('injectInput', msg);
     } catch (_) {}
   }
 
-  void handleRemoteStatus(Map<String, dynamic> msg) {
+  void handleRemoteStatus({
+    required String peerDeviceId,
+    required Map<String, dynamic> msg,
+  }) {
+    final sid = msg['sessionId'] as String?;
+    if (_activePeerId != null && _activePeerId != peerDeviceId) return;
+    if (sid != null && _activeSessionId != null && sid != _activeSessionId) {
+      return;
+    }
     final stateStr = msg['state'] as String?;
     final text = (msg['message'] as String?) ?? '';
     if (stateStr == 'stopped' || stateStr == 'permission_needed') {
@@ -509,6 +636,7 @@ class RemoteSessionManager {
         isViewing: _state.isViewing,
         isSharing: _state.isSharing,
         target: _activeTarget,
+        peerDeviceId: _activePeerId,
         sessionId: _activeSessionId,
         latestFrame: _state.latestFrame,
         fps: _state.fps,
@@ -542,6 +670,12 @@ class RemoteSessionManager {
     }
     await _viewerSub?.cancel();
     _viewerSub = null;
+    if (Platform.isWindows && _scrcpyWindowOpen) {
+      _scrcpyWindowOpen = false;
+      try {
+        await _channel.invokeMethod<void>('closeScrcpyWindow');
+      } catch (_) {}
+    }
     await _stopSharingOnly();
     _activeSessionId = null;
     _update(RemoteState.idle);

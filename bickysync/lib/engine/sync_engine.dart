@@ -415,32 +415,44 @@ class SyncEngine {
     _emitState();
   }
 
-  /// Tier-1 transport: upgrades any paired session to USB cable (`127.0.0.1:53328`)
-  /// the instant an Android phone is plugged in via USB!
-  Future<void> _tryUpgradeToUsbTunnel(int localPort) async {
+  /// Tier-1 transport: upgrades EVERY plugged-in Android phone on its own USB
+  /// forwarded port (`127.0.0.1:53328`, `53329`, …) so 2+ phones stay live
+  /// simultaneously without colliding!
+  Future<void> _tryUpgradeToUsbTunnel(List<int> localPorts) async {
     if (!_running) return;
     final peers = await repository.getAllPeers();
-    for (final peer in peers) {
-      final current = _sessions[peer.deviceId];
-      if (current != null &&
-          !current.conn.isRelayed &&
-          current.remoteIp == '127.0.0.1') {
-        return; // Already running on USB Wired Turbo!
-      }
-      try {
-        await _dialPeer(
-          host: '127.0.0.1',
-          port: localPort,
-          expectedDeviceId: peer.deviceId,
-          initiatePair: false,
-        );
-        return;
-      } catch (e) {
-        await repository.logDiagnostic(
-          'usb',
-          'USB dial attempt failed',
-          detail: '127.0.0.1:$localPort -> $e',
-        );
+    for (final localPort in localPorts) {
+      // Skip if this exact USB port is already bound to a live USB session.
+      final portBound = _sessions.values.any(
+        (s) =>
+            !s.conn.isRelayed &&
+            s.remoteIp == '127.0.0.1' &&
+            s.remotePort == localPort,
+      );
+      if (portBound) continue;
+
+      for (final peer in peers) {
+        final current = _sessions[peer.deviceId];
+        if (current != null &&
+            !current.conn.isRelayed &&
+            current.remoteIp == '127.0.0.1') {
+          continue; // This peer already has its own USB tunnel!
+        }
+        try {
+          await _dialPeer(
+            host: '127.0.0.1',
+            port: localPort,
+            expectedDeviceId: peer.deviceId,
+            initiatePair: false,
+          );
+          break; // Port matched this peer — move to next USB port!
+        } catch (e) {
+          await repository.logDiagnostic(
+            'usb',
+            'USB dial attempt failed',
+            detail: '127.0.0.1:$localPort -> $e',
+          );
+        }
       }
     }
   }
@@ -1114,13 +1126,22 @@ class SyncEngine {
     }
   }
 
-  Future<void> sendFilesToPrimaryPeer(List<String> filePaths) async {
-    final live = _sessions.values.where((s) => s.status == SessionStatus.live).toList();
+  Future<void> sendFilesToPrimaryPeer(
+    List<String> filePaths, {
+    String? peerDeviceId,
+  }) async {
+    final live =
+        _sessions.values.where((s) => s.status == SessionStatus.live).toList();
     if (live.isEmpty) {
       _emitToast('Connect a paired device first to send files');
       return;
     }
-    final target = live.first;
+    final target = peerDeviceId != null
+        ? live.firstWhere(
+            (s) => s.deviceId == peerDeviceId,
+            orElse: () => live.first,
+          )
+        : live.first;
     await fileTransfers.offerFiles(
       peerDeviceId: target.deviceId,
       peerName: target.name,
@@ -1254,20 +1275,23 @@ class SyncEngine {
       return;
     }
 
-    // Rate-limit duplicate incoming control connections from same IP within 1s (KDE rule).
-    final last = _lastIncomingFromIp[remoteIp];
-    if (last != null &&
-        DateTime.now().difference(last) < SyncConstants.peerRateLimitWindow) {
-      conn.sendJson(<String, dynamic>{
-        'type': MsgType.error,
-        'code': SyncErrorCode.rateLimited,
-        'message': 'Too many connections, wait 1 second',
-      });
-      await conn.flush();
-      await conn.close();
-      return;
+    // Rate-limit duplicate incoming control connections from same non-USB IP within 1s.
+    // Loopback USB tunnels (127.0.0.1) are exempt so 2+ phones can connect simultaneously!
+    if (remoteIp != '127.0.0.1') {
+      final last = _lastIncomingFromIp[remoteIp];
+      if (last != null &&
+          DateTime.now().difference(last) < SyncConstants.peerRateLimitWindow) {
+        conn.sendJson(<String, dynamic>{
+          'type': MsgType.error,
+          'code': SyncErrorCode.rateLimited,
+          'message': 'Too many connections, wait 1 second',
+        });
+        await conn.flush();
+        await conn.close();
+        return;
+      }
+      _lastIncomingFromIp[remoteIp] = DateTime.now();
     }
-    _lastIncomingFromIp[remoteIp] = DateTime.now();
 
     // Cryptographic client identity verification inside TLS 1.3:
     // Accept either a native mTLS client cert OR an ECDSA-signed `hello` bound
@@ -1346,10 +1370,9 @@ class SyncEngine {
     final name = (hello['name'] as String?) ?? 'Sync device';
     final deviceType = (hello['deviceType'] as String?) ?? 'other';
     final protoVersion = (hello['protoVersion'] as num?)?.toInt() ?? 1;
-    final announcedPort =
-        remoteIp == '127.0.0.1'
-            ? SyncConstants.usbForwardPort
-            : ((hello['tcpPort'] as num?)?.toInt() ?? remotePort);
+    final announcedPort = remoteIp == '127.0.0.1'
+        ? (isOutgoing ? remotePort : SyncConstants.usbForwardPort)
+        : ((hello['tcpPort'] as num?)?.toInt() ?? remotePort);
     final capabilities = (hello['capabilities'] as List?)
             ?.whereType<String>()
             .toList() ??
@@ -1775,15 +1798,24 @@ class SyncEngine {
         break;
 
       case MsgType.remoteStop:
-        await remote.stopAll(notifyPeer: false);
+        await remote.handleRemoteStop(
+          peerDeviceId: session.deviceId,
+          msg: msg,
+        );
         break;
 
       case MsgType.remoteInput:
-        await remote.handleRemoteInput(msg);
+        await remote.handleRemoteInput(
+          peerDeviceId: session.deviceId,
+          msg: msg,
+        );
         break;
 
       case MsgType.remoteStatus:
-        remote.handleRemoteStatus(msg);
+        remote.handleRemoteStatus(
+          peerDeviceId: session.deviceId,
+          msg: msg,
+        );
         break;
     }
   }
@@ -1792,9 +1824,24 @@ class SyncEngine {
     session._ackTimer?.cancel();
     unawaited(session.relayLeftSub?.cancel());
     unawaited(session.relayReadySub?.cancel());
-    _sessions.remove(session.deviceId);
-    _unpairedPendingSessions.remove(session.deviceId);
-    _pendingPairings.remove(session.deviceId);
+    // CRITICAL: ignore delayed close callbacks from a replaced session so a
+    // Relay -> USB upgrade (or multi-device switch) never wipes the live entry!
+    final isCurrent = identical(_sessions[session.deviceId], session);
+    if (isCurrent) {
+      _sessions.remove(session.deviceId);
+    }
+    if (identical(_unpairedPendingSessions[session.deviceId], session)) {
+      _unpairedPendingSessions.remove(session.deviceId);
+      _pendingPairings.remove(session.deviceId);
+    }
+    if (!isCurrent) return;
+
+    unawaited(
+      remote.handleRemoteStop(
+        peerDeviceId: session.deviceId,
+        msg: const <String, dynamic>{},
+      ),
+    );
     _updateDiscoveryConnectedFlag();
     _emitState();
 

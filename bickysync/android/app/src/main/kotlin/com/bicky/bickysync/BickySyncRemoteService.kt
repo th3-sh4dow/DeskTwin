@@ -2,8 +2,11 @@ package com.bicky.bickysync
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.graphics.Path
+import android.os.Build
 import android.util.DisplayMetrics
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 
 /**
@@ -36,21 +39,34 @@ class BickySyncRemoteService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    private fun getRealScreenSize(): Pair<Int, Int> {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.maximumWindowMetrics.bounds
+            Pair(bounds.width(), bounds.height())
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            Pair(dm.widthPixels, dm.heightPixels)
+        }
+    }
+
     fun performTap(nx: Double, ny: Double): Boolean {
-        val dm: DisplayMetrics = resources.displayMetrics
-        val x = (nx.coerceIn(0.0, 1.0) * dm.widthPixels).toFloat()
-        val y = (ny.coerceIn(0.0, 1.0) * dm.heightPixels).toFloat()
+        val (fullW, fullH) = getRealScreenSize()
+        val x = (nx.coerceIn(0.0, 1.0) * (fullW - 1)).toFloat()
+        val y = (ny.coerceIn(0.0, 1.0) * (fullH - 1)).toFloat()
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 50)
         return dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }
 
     fun performSwipe(nx1: Double, ny1: Double, nx2: Double, ny2: Double, durationMs: Long = 220): Boolean {
-        val dm: DisplayMetrics = resources.displayMetrics
-        val x1 = (nx1.coerceIn(0.0, 1.0) * dm.widthPixels).toFloat()
-        val y1 = (ny1.coerceIn(0.0, 1.0) * dm.heightPixels).toFloat()
-        val x2 = (nx2.coerceIn(0.0, 1.0) * dm.widthPixels).toFloat()
-        val y2 = (ny2.coerceIn(0.0, 1.0) * dm.heightPixels).toFloat()
+        val (fullW, fullH) = getRealScreenSize()
+        val x1 = (nx1.coerceIn(0.0, 1.0) * (fullW - 1)).toFloat()
+        val y1 = (ny1.coerceIn(0.0, 1.0) * (fullH - 1)).toFloat()
+        val x2 = (nx2.coerceIn(0.0, 1.0) * (fullW - 1)).toFloat()
+        val y2 = (ny2.coerceIn(0.0, 1.0) * (fullH - 1)).toFloat()
         val path = Path().apply {
             moveTo(x1, y1)
             lineTo(x2, y2)

@@ -87,6 +87,9 @@ final usbTunnelStatusProvider = StreamProvider<UsbTunnelStatus>((ref) async* {
   yield* usb.statusStream;
 });
 
+/// Selected target peer when 2+ devices are connected simultaneously.
+final selectedPeerIdProvider = StateProvider<String?>((ref) => null);
+
 final rejectedAttemptsProvider = StreamProvider<List<RejectedAttempt>>((ref) {
   return ref.watch(repositoryProvider).watchRejectedAttempts();
 });

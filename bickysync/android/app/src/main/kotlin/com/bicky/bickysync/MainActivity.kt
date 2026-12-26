@@ -92,6 +92,10 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, remoteChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "moveToBackground" -> {
+                        moveTaskToBack(true)
+                        result.success(true)
+                    }
                     "isAccessibilityEnabled" -> {
                         result.success(BickySyncRemoteService.isEnabled)
                     }
@@ -211,6 +215,18 @@ class MainActivity : FlutterActivity() {
         }, 180)
     }
 
+    private fun getRealScreenMetrics(): Pair<Int, Int> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.maximumWindowMetrics.bounds
+            Pair(bounds.width(), bounds.height())
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(dm)
+            Pair(dm.widthPixels, dm.heightPixels)
+        }
+    }
+
     private fun startProjectionPipeline(proj: MediaProjection) {
         stopScreenCapture()
         mediaProjection = proj
@@ -221,8 +237,7 @@ class MainActivity : FlutterActivity() {
         }, Handler(mainLooper))
 
         val dm: DisplayMetrics = resources.displayMetrics
-        val srcW = dm.widthPixels
-        val srcH = dm.heightPixels
+        val (srcW, srcH) = getRealScreenMetrics()
         val scale = if (srcW > captureMaxWidth) captureMaxWidth.toFloat() / srcW else 1f
         val dstW = (srcW * scale).toInt().coerceAtLeast(160)
         val dstH = (srcH * scale).toInt().coerceAtLeast(160)
@@ -248,8 +263,7 @@ class MainActivity : FlutterActivity() {
     private fun reconfigureProjectionSize() {
         val vd = virtualDisplay ?: return
         val dm: DisplayMetrics = resources.displayMetrics
-        val srcW = dm.widthPixels
-        val srcH = dm.heightPixels
+        val (srcW, srcH) = getRealScreenMetrics()
         val scale = if (srcW > captureMaxWidth) captureMaxWidth.toFloat() / srcW else 1f
         val dstW = (srcW * scale).toInt().coerceAtLeast(160)
         val dstH = (srcH * scale).toInt().coerceAtLeast(160)
