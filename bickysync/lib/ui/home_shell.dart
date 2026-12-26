@@ -9,14 +9,17 @@ import '../core/formatters.dart';
 import '../engine/file_transfer_manager.dart';
 import '../platform/file_opener.dart';
 import '../providers/app_providers.dart';
+import 'navigation.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/diagnostics_screen.dart';
 import 'screens/files_screen.dart';
+import 'screens/more_screen.dart';
 import 'screens/notes_screen.dart';
 import 'screens/pair_screen.dart';
 import 'screens/remote_screen.dart';
 import 'screens/settings_screen.dart';
 import 'theme.dart';
+import 'widgets/app_ui.dart';
 
 class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
@@ -30,38 +33,44 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   StreamSubscription<String>? _toastSub;
   StreamSubscription<ReceivedFileEvent>? _receivedSub;
 
+  static const _mobileTitles = ['DeskTwin', 'Files', 'Remote', 'Notes', 'More'];
+
   @override
   void initState() {
     super.initState();
     final engine = ref.read(syncEngineProvider);
     _toastSub = engine.toastStream.listen((msg) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(msg),
-          duration: const Duration(seconds: 3),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            duration: const Duration(seconds: 3),
+          ),
+        );
     });
     _receivedSub = engine.fileTransfers.receivedFilesStream.listen((evt) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Received ${evt.fileName} (${formatBytes(evt.totalBytes)}) from ${evt.peerName}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Received ${evt.fileName} (${formatBytes(evt.totalBytes)}) from ${evt.peerName}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            duration: const Duration(seconds: 6),
+            action: SnackBarAction(
+              label: 'OPEN',
+              textColor: const Color(0xFF3B520C),
+              onPressed: () {
+                FileOpener.openFile(evt.localPath);
+              },
+            ),
           ),
-          duration: const Duration(seconds: 6),
-          action: SnackBarAction(
-            label: 'OPEN',
-            textColor: AppTheme.accent,
-            onPressed: () {
-              FileOpener.openFile(evt.localPath);
-            },
-          ),
-        ),
-      );
+        );
     });
   }
 
@@ -72,10 +81,86 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     super.dispose();
   }
 
+  int _wideIndex(AppDestination destination) {
+    switch (destination) {
+      case AppDestination.files:
+        return 1;
+      case AppDestination.remote:
+        return 2;
+      case AppDestination.notes:
+        return 3;
+      case AppDestination.pair:
+        return 4;
+      case AppDestination.diagnostics:
+        return 5;
+      case AppDestination.settings:
+        return 6;
+    }
+  }
+
+  void _openDestination(AppDestination destination) {
+    final isWide = MediaQuery.sizeOf(context).width >= 760;
+    if (isWide) {
+      setState(() => _selectedIndex = _wideIndex(destination));
+      return;
+    }
+
+    switch (destination) {
+      case AppDestination.files:
+        setState(() => _selectedIndex = 1);
+        break;
+      case AppDestination.remote:
+        setState(() => _selectedIndex = 2);
+        break;
+      case AppDestination.notes:
+        setState(() => _selectedIndex = 3);
+        break;
+      case AppDestination.pair:
+        _pushSubpage('Pair a device', const PairScreen());
+        break;
+      case AppDestination.diagnostics:
+        _pushSubpage('Connection health', const DiagnosticsScreen());
+        break;
+      case AppDestination.settings:
+        _pushSubpage('Settings', const SettingsScreen());
+        break;
+    }
+  }
+
+  void _pushSubpage(String title, Widget child) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _SubpageScaffold(title: title, child: child),
+      ),
+    );
+  }
+
+  void _handleAndroidBack({required bool isWide, required bool isViewingRemote}) {
+    if (!Platform.isAndroid) return;
+    if (!isWide && _selectedIndex == 2 && isViewingRemote) {
+      ref.read(syncEngineProvider).remote.stopAll();
+      return;
+    }
+    if (_selectedIndex != 0) {
+      setState(() => _selectedIndex = 0);
+    } else {
+      // Minimize cleanly instead of destroying MainActivity (keeps screen
+      // share and sync alive).
+      unawaited(
+        const MethodChannel('com.bicky.bickysync/remote')
+            .invokeMethod<void>('moveToBackground')
+            .catchError((_) {}),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final snap = ref.watch(engineSnapshotProvider).valueOrNull;
+    final remoteState = ref.watch(remoteStateProvider).valueOrNull;
     final hasLive = snap?.hasLivePeer ?? false;
+    final isWide = MediaQuery.sizeOf(context).width >= 760;
+    final isRemoteViewing = remoteState != null && remoteState.isViewing;
 
     // Keep Android persistent notification status text updated cleanly.
     if (Platform.isAndroid && snap != null) {
@@ -88,238 +173,230 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       }
     }
 
-    final pages = [
-      DashboardScreen(onNavigate: (i) => setState(() => _selectedIndex = i)),
-      const FilesScreen(),
-      const RemoteScreen(),
-      const NotesScreen(),
-      const PairScreen(),
-      const DiagnosticsScreen(),
-      const SettingsScreen(),
-    ];
-
-    final isWide = MediaQuery.of(context).size.width >= 760;
+    final dashboard = DashboardScreen(onNavigate: _openDestination);
 
     if (isWide) {
+      final pages = [
+        dashboard,
+        const FilesScreen(),
+        const RemoteScreen(),
+        const NotesScreen(),
+        const PairScreen(),
+        const DiagnosticsScreen(),
+        const SettingsScreen(),
+      ];
+      final extended = MediaQuery.sizeOf(context).width >= 1140;
+
       return PopScope(
-      canPop: !Platform.isAndroid,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop || !Platform.isAndroid) return;
-        if (_selectedIndex != 0) {
-          setState(() => _selectedIndex = 0);
-        } else {
-          // Minimize cleanly instead of destroying MainActivity (keeps screen share & sync alive!).
-          unawaited(
-            const MethodChannel('com.bicky.bickysync/remote')
-                .invokeMethod<void>('moveToBackground')
-                .catchError((_) {}),
-          );
-        }
-      },
-      child: Scaffold(
-        body: Row(
-          children: [
-            NavigationRail(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-              extended: MediaQuery.of(context).size.width >= 1040,
-              leading: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: AppTheme.accent.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: hasLive ? AppTheme.accent : AppTheme.border,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.sync_rounded,
-                        color: AppTheme.accent,
-                        size: 20,
-                      ),
+        canPop: !Platform.isAndroid,
+        onPopInvokedWithResult: (didPop, _) => _handleAndroidBack(
+          isWide: true,
+          isViewingRemote: isRemoteViewing,
+        ),
+        child: Scaffold(
+          body: Row(
+            children: [
+              DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: AppTheme.surface,
+                  border: Border(right: BorderSide(color: AppTheme.border)),
+                ),
+                child: NavigationRail(
+                  selectedIndex: _selectedIndex,
+                  onDestinationSelected: (i) =>
+                      setState(() => _selectedIndex = i),
+                  extended: extended,
+                  minWidth: 80,
+                  labelType: extended
+                      ? NavigationRailLabelType.none
+                      : NavigationRailLabelType.all,
+                  leading: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      extended ? 18 : 12,
+                      18,
+                      extended ? 24 : 12,
+                      12,
                     ),
-                    if (MediaQuery.of(context).size.width >= 1040) ...[
-                      const SizedBox(width: 10),
-                      const Text(
-                        'BickySync',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const AppMark(size: 34),
+                        if (extended) ...[
+                          const SizedBox(width: 11),
+                          Text(
+                            'DeskTwin',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleLarge
+                                ?.copyWith(fontSize: 19),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  destinations: const [
+                    NavigationRailDestination(
+                      icon: Icon(Icons.home_outlined),
+                      selectedIcon: Icon(Icons.home_rounded),
+                      label: Text('Home'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.folder_outlined),
+                      selectedIcon: Icon(Icons.folder_rounded),
+                      label: Text('Files'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.cast_connected_outlined),
+                      selectedIcon: Icon(Icons.cast_connected_rounded),
+                      label: Text('Remote'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.edit_note_outlined),
+                      selectedIcon: Icon(Icons.edit_note_rounded),
+                      label: Text('Notes'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.qr_code_2_outlined),
+                      selectedIcon: Icon(Icons.qr_code_2_rounded),
+                      label: Text('Pair'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.monitor_heart_outlined),
+                      selectedIcon: Icon(Icons.monitor_heart_rounded),
+                      label: Text('Health'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.tune_outlined),
+                      selectedIcon: Icon(Icons.tune_rounded),
+                      label: Text('Settings'),
+                    ),
                   ],
                 ),
               ),
-              destinations: const [
-                NavigationRailDestination(
-                  icon: Icon(Icons.dashboard_outlined),
-                  selectedIcon: Icon(Icons.dashboard_rounded),
-                  label: Text('Home'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.folder_copy_outlined),
-                  selectedIcon: Icon(Icons.folder_copy_rounded),
-                  label: Text('Files'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.phonelink_outlined),
-                  selectedIcon: Icon(Icons.phonelink_rounded),
-                  label: Text('Remote'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.sticky_note_2_outlined),
-                  selectedIcon: Icon(Icons.sticky_note_2_rounded),
-                  label: Text('Notes'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.qr_code_2_outlined),
-                  selectedIcon: Icon(Icons.qr_code_2_rounded),
-                  label: Text('Pair'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.monitor_heart_outlined),
-                  selectedIcon: Icon(Icons.monitor_heart_rounded),
-                  label: Text('Diagnostics'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  selectedIcon: Icon(Icons.settings_rounded),
-                  label: Text('Settings'),
-                ),
-              ],
-            ),
-            const VerticalDivider(width: 1),
-            Expanded(child: pages[_selectedIndex]),
-          ],
+              Expanded(
+                child: IndexedStack(index: _selectedIndex, children: pages),
+              ),
+            ],
+          ),
         ),
-      ),
       );
     }
 
-    // Mobile layout (Android)
-    final mobileTitles = [
-      'BickySync',
-      'Files',
-      'Remote Control',
-      'Notes',
-      'Pair Device',
-      'Diagnostics',
-      'Settings',
+    final mobilePages = [
+      dashboard,
+      const FilesScreen(),
+      const RemoteScreen(),
+      const NotesScreen(),
+      MoreScreen(onOpen: _openDestination),
     ];
+
+    final immersiveViewer = Platform.isAndroid && _selectedIndex == 2 && isRemoteViewing;
 
     return PopScope(
       canPop: !Platform.isAndroid,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop || !Platform.isAndroid) return;
-        if (_selectedIndex != 0) {
-          setState(() => _selectedIndex = 0);
-        } else {
-          // Minimize cleanly instead of destroying MainActivity (keeps screen share & sync alive!).
-          unawaited(
-            const MethodChannel('com.bicky.bickysync/remote')
-                .invokeMethod<void>('moveToBackground')
-                .catchError((_) {}),
-          );
-        }
-      },
+      onPopInvokedWithResult: (didPop, _) => _handleAndroidBack(
+        isWide: false,
+        isViewingRemote: isRemoteViewing,
+      ),
       child: Scaffold(
-      appBar: AppBar(
-        title: Text(mobileTitles[_selectedIndex]),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: Center(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: hasLive
-                      ? AppTheme.accent.withValues(alpha: 0.16)
-                      : AppTheme.surfaceElevated,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: hasLive ? AppTheme.accent : AppTheme.border,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: hasLive ? AppTheme.accent : AppTheme.warning,
+        appBar: immersiveViewer
+            ? null
+            : AppBar(
+                title: _selectedIndex == 0
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const AppMark(size: 30),
+                          const SizedBox(width: 10),
+                          Text(
+                            'DeskTwin',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleLarge
+                                ?.copyWith(fontSize: 21),
+                          ),
+                        ],
+                      )
+                    : Text(_mobileTitles[_selectedIndex]),
+                actions: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 16),
+                    child: Center(
+                      child: StatusPill(
+                        live: hasLive,
+                        compact: true,
+                        label: hasLive ? 'Live' : 'Searching',
+                        onTap: () => _openDestination(
+                          AppDestination.diagnostics,
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      hasLive ? 'Live' : 'Searching',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color:
-                            hasLive ? AppTheme.accent : AppTheme.textSecondary,
-                      ),
+                  ),
+                ],
+              ),
+        body: IndexedStack(index: _selectedIndex, children: mobilePages),
+        bottomNavigationBar: immersiveViewer
+            ? null
+            : DecoratedBox(
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: AppTheme.border)),
+                ),
+                child: NavigationBar(
+                  selectedIndex: _selectedIndex,
+                  onDestinationSelected: (i) =>
+                      setState(() => _selectedIndex = i),
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.home_outlined),
+                      selectedIcon: Icon(Icons.home_rounded),
+                      label: 'Home',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.folder_outlined),
+                      selectedIcon: Icon(Icons.folder_rounded),
+                      label: 'Files',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.cast_connected_outlined),
+                      selectedIcon: Icon(Icons.cast_connected_rounded),
+                      label: 'Remote',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.edit_note_outlined),
+                      selectedIcon: Icon(Icons.edit_note_rounded),
+                      label: 'Notes',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.grid_view_outlined),
+                      selectedIcon: Icon(Icons.grid_view_rounded),
+                      label: 'More',
                     ),
                   ],
                 ),
               ),
-            ),
-          ),
-        ],
       ),
-      body: pages[_selectedIndex],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard_rounded),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.folder_copy_outlined),
-            selectedIcon: Icon(Icons.folder_copy_rounded),
-            label: 'Files',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.phonelink_outlined),
-            selectedIcon: Icon(Icons.phonelink_rounded),
-            label: 'Remote',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.sticky_note_2_outlined),
-            selectedIcon: Icon(Icons.sticky_note_2_rounded),
-            label: 'Notes',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.qr_code_2_outlined),
-            selectedIcon: Icon(Icons.qr_code_2_rounded),
-            label: 'Pair',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.monitor_heart_outlined),
-            selectedIcon: Icon(Icons.monitor_heart_rounded),
-            label: 'Health',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings_rounded),
-            label: 'Settings',
-          ),
-        ],
+    );
+  }
+}
+
+class _SubpageScaffold extends StatelessWidget {
+  const _SubpageScaffold({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(title),
       ),
-    ),
+      body: child,
     );
   }
 }

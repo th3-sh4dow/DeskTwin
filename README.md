@@ -1,6 +1,10 @@
-# PcSync (BickySync)
+<p align="center">
+  <img src="docs/desktwin_banner.jpg" alt="DeskTwin — One Desk. Every Device." width="760" />
+</p>
 
-Local-first, zero-cloud **Windows ↔ Android** sync app + optional **zero-knowledge Cloudflare Blind Relay** fallback for restricted hostel/campus Wi-Fi and 4G/5G remote access.
+# DeskTwin (PcSync)
+
+Local-first, zero-cloud **Windows ↔ Android** sync, file beaming, and remote-control app + optional **zero-knowledge Cloudflare Blind Relay** fallback for restricted hostel/campus Wi-Fi and 4G/5G remote access.
 
 ## Repository Structure
 - [`bickysync/`](bickysync/) — Flutter app (Windows desktop + Android)

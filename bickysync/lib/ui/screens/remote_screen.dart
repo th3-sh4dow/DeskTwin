@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/app_providers.dart';
 import '../theme.dart';
+import '../widgets/app_ui.dart';
+import 'remote_hub.dart';
 
 class RemoteScreen extends ConsumerStatefulWidget {
   const RemoteScreen({super.key});
@@ -258,7 +260,9 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
       return Column(
         children: [
           // Top compact status bar
-          Container(
+          SafeArea(
+            bottom: false,
+            child: Container(
             color: AppTheme.surface,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
@@ -344,6 +348,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
                 ),
               ],
             ),
+          ),
           ),
 
           // Live interactive screen canvas (Zoomable 1x–5x + Rotatable + Dual Mouse Modes!)
@@ -614,7 +619,9 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
           ),
 
           // Bottom compact control bar
-          Container(
+          SafeArea(
+            top: false,
+            child: Container(
             color: AppTheme.surface,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: isPc
@@ -732,6 +739,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
                     ],
                   ),
           ),
+          ),
         ],
       );
     }
@@ -740,17 +748,47 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
     if (_trackpadMode && primary != null && Platform.isAndroid) {
       return Column(
         children: [
-          AppBar(
-            title: const Text('PC Trackpad'),
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () => setState(() => _trackpadMode = false),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 16, 8),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Back to remote options',
+                  onPressed: () => setState(() => _trackpadMode = false),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'PC Trackpad',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Text(
+                        'Direct input to ${primary.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Pill(
+                  label: 'NO VIDEO',
+                  color: AppTheme.accentCyan,
+                  icon: Icons.bolt_rounded,
+                ),
+              ],
             ),
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
               child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onPanUpdate: (d) {
                   engine.remote.sendDirectInputToPeer(primary.deviceId, {
                     'action': 'move_rel',
@@ -770,44 +808,110 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: AppTheme.surface,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppTheme.accent.withValues(alpha: 0.5)),
-                  ),
-                  child: const Center(
-                    child: Text(
-                      'Drag to move cursor · Tap to click\nDouble-tap to open',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: AppTheme.textSecondary),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: AppTheme.accent.withValues(alpha: 0.4),
                     ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
+                    children: [
+                      const Positioned(
+                        right: -16,
+                        bottom: -16,
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            size: Size(220, 220),
+                            painter: SignalArcsPainter(
+                              color: AppTheme.accent,
+                              origin: Offset(1, 1),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const GlyphTile(
+                                icon: Icons.touch_app_rounded,
+                                color: AppTheme.accent,
+                                size: 58,
+                                iconSize: 29,
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Drag to move the cursor',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineSmall
+                                    ?.copyWith(fontSize: 24),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Tap to click · Double-tap to open',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 18),
+                              const Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  Pill(
+                                    label: 'LOW BANDWIDTH',
+                                    color: AppTheme.accentCyan,
+                                  ),
+                                  Pill(
+                                    label: 'ENCRYPTED',
+                                    color: AppTheme.accent,
+                                    icon: Icons.lock_outline_rounded,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => engine.remote.sendDirectInputToPeer(
-                      primary.deviceId,
-                      const {'action': 'tap'},
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () => engine.remote.sendDirectInputToPeer(
+                        primary.deviceId,
+                        const {'action': 'tap'},
+                      ),
+                      icon: const Icon(Icons.ads_click_rounded, size: 18),
+                      label: const Text('Left click'),
                     ),
-                    child: const Text('Left Click'),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => engine.remote.sendDirectInputToPeer(
-                      primary.deviceId,
-                      const {'action': 'right_click'},
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => engine.remote.sendDirectInputToPeer(
+                        primary.deviceId,
+                        const {'action': 'right_click'},
+                      ),
+                      icon: const Icon(Icons.mouse_rounded, size: 18),
+                      label: const Text('Right click'),
                     ),
-                    child: const Text('Right Click'),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -815,336 +919,39 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
     }
 
     // Remote hub screen
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        if (remoteState != null && remoteState.isSharing)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: Card(
-              color: const Color(0xFF132620),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: AppTheme.accent),
-              ),
-              child: ListTile(
-                leading:
-                    const Icon(Icons.screen_share_rounded, color: AppTheme.accent),
-                title: const Text('Currently Sharing Screen'),
-                subtitle: Text(remoteState.statusText),
-                trailing: FilledButton.tonal(
-                  onPressed: () => engine.remote.stopAll(),
-                  child: const Text('Stop'),
-                ),
-              ),
-            ),
-          ),
-
-        if (sessions.length > 1) ...[
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  const Text(
-                    'Target: ',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textSecondary),
-                  ),
-                  ...sessions.map((s) {
-                    final badge =
-                        s.isUsb ? 'USB' : (s.isRelayed ? 'Relay' : 'LAN');
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        selected: primary?.deviceId == s.deviceId,
-                        onSelected: (_) => ref
-                            .read(selectedPeerIdProvider.notifier)
-                            .state = s.deviceId,
-                        label: Text('${s.name} ($badge)',
-                            style: const TextStyle(fontSize: 12)),
-                      ),
-                    );
-                  }),
-                ],
-              ),
-            ),
-          ),
-        ],
-
-        if (Platform.isAndroid) ...[
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.desktop_windows_rounded,
-                          color: AppTheme.accent, size: 28),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'Control Your Whole PC',
-                          style: TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'View your Windows screen live and control mouse, scroll, keyboard & shortcuts — works over Wi-Fi AND remotely via Cloudflare E2E Relay.',
-                    style:
-                        TextStyle(color: AppTheme.textSecondary, fontSize: 13),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed:
-                          hasLive ? () => _startScreenViewer('pc') : null,
-                      icon: const Icon(Icons.cast_connected_rounded),
-                      label: const Text('Open PC Screen'),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: hasLive
-                          ? () => setState(() => _trackpadMode = true)
-                          : null,
-                      icon: const Icon(Icons.touch_app_rounded),
-                      label: const Text('Trackpad Only (Zero Data)'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        _accessibilityEnabled == true
-                            ? Icons.verified_user_rounded
-                            : Icons.accessibility_new_rounded,
-                        color: _accessibilityEnabled == true
-                            ? AppTheme.accent
-                            : AppTheme.warning,
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          'Allow PC to Control Phone',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 15),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _accessibilityEnabled == true
-                        ? 'Accessibility touch control enabled ✓ — your PC can tap, swipe & press Back/Home/Recents when you start sharing.'
-                        : 'Enable "BickySync" in Android Accessibility Settings once so your PC can tap & swipe on your phone screen.',
-                    style: const TextStyle(
-                        fontSize: 12.5, color: AppTheme.textSecondary),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      FilledButton.tonal(
-                        onPressed: () async {
-                          await engine.remote.openAndroidAccessibilitySettings();
-                          await Future<void>.delayed(
-                              const Duration(milliseconds: 500));
-                          await _checkAccessibility();
-                        },
-                        child: Text(_accessibilityEnabled == true
-                            ? 'Open Settings'
-                            : 'Enable Touch Control'),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        icon: const Icon(Icons.refresh),
-                        onPressed: _checkAccessibility,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ] else ...[
-          // Windows PC Remote Hub
-          Consumer(
-            builder: (context, ref, _) {
-              final usb = ref.watch(usbTunnelStatusProvider).valueOrNull;
-              final isUsbLive = snap?.primarySession?.isUsb == true;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Card(
-                  color: isUsbLive ? const Color(0xFF102820) : null,
-                  shape: isUsbLive
-                      ? RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: const BorderSide(
-                              color: Color(0xFF34D399), width: 1.5),
-                        )
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.usb_rounded,
-                          color: isUsbLive
-                              ? const Color(0xFF34D399)
-                              : (usb?.deviceAttached == true
-                                  ? AppTheme.accentCyan
-                                  : AppTheme.textSecondary),
-                          size: 28,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                isUsbLive
-                                    ? 'USB Wired Turbo Active (<1 ms)'
-                                    : (usb?.deviceAttached == true
-                                        ? 'USB Cable Detected (${usb?.deviceModel ?? "Phone"})'
-                                        : 'Wired USB Turbo Mode'),
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700, fontSize: 14.5),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                isUsbLive
-                                    ? 'Streaming files & screen straight over USB cable — max speed, zero Wi-Fi!'
-                                    : 'Plug in your phone with USB Debugging for <1 ms latency, 40–100+ MB/s files & silky 20 FPS remote.',
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppTheme.textSecondary),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (!isUsbLive) ...[
-                          const SizedBox(width: 8),
-                          FilledButton.tonal(
-                            onPressed: () => engine.connectUsbNow(),
-                            child: const Text('Connect USB'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.phone_android_rounded,
-                          color: AppTheme.accentCyan, size: 28),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'View & Control Phone Screen',
-                          style: TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Streams your Android screen live over encrypted LAN or Cloudflare E2E Relay. Tap/drag to control your phone directly from Windows (requires Android screen-share prompt + Accessibility toggle).',
-                    style:
-                        TextStyle(color: AppTheme.textSecondary, fontSize: 13),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed:
-                        hasLive ? () => _startScreenViewer('phone') : null,
-                    icon: const Icon(Icons.phonelink_rounded),
-                    label: const Text('View Phone Screen'),
-                  ),
-                  const SizedBox(height: 10),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('Floating Phone Window (scrcpy style)',
-                        style: TextStyle(fontSize: 13.5)),
-                    subtitle: const Text(
-                      'Opens a separate phone-shaped window locked to exact screen ratio.',
-                      style: TextStyle(fontSize: 11.5),
-                    ),
-                    value: engine.remote.scrcpyPopoutMode,
-                    onChanged: (v) =>
-                        setState(() => engine.remote.scrcpyPopoutMode = v),
-                  ),
-                  if (engine.remote.scrcpyPopoutMode)
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: const Text('Keep floating window always on top',
-                          style: TextStyle(fontSize: 13.5)),
-                      value: engine.remote.scrcpyAlwaysOnTop,
-                      onChanged: (v) =>
-                          setState(() => engine.remote.scrcpyAlwaysOnTop = v),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Card(
-            child: SwitchListTile(
-              title: const Text('Allow paired phone to control this PC'),
-              subtitle: const Text(
-                'Lets your trusted phone view this desktop and send mouse/keyboard input.',
-                style: TextStyle(fontSize: 12),
-              ),
-              value: engine.allowRemoteControl,
-              onChanged: (val) async {
-                await engine.setAllowRemoteControl(val);
-                if (mounted) setState(() {});
-              },
-            ),
-          ),
-        ],
-
-        if (remoteState != null &&
-            remoteState.statusText != 'Ready' &&
-            !remoteState.isViewing) ...[
-          const SizedBox(height: 12),
-          Text(
-            'Status: ${remoteState.statusText}',
-            style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12.5),
-          ),
-        ],
-      ],
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    return RemoteHub(
+      isAndroid: Platform.isAndroid,
+      isWide: wide,
+      hasLive: hasLive,
+      sessions: sessions,
+      primary: primary,
+      remoteState: remoteState,
+      accessibilityEnabled: _accessibilityEnabled,
+      scrcpyPopoutMode: engine.remote.scrcpyPopoutMode,
+      scrcpyAlwaysOnTop: engine.remote.scrcpyAlwaysOnTop,
+      allowRemoteControl: engine.allowRemoteControl,
+      onStartPc: () => _startScreenViewer('pc'),
+      onStartPhone: () => _startScreenViewer('phone'),
+      onTrackpad: () => setState(() => _trackpadMode = true),
+      onOpenAccessibility: () async {
+        await engine.remote.openAndroidAccessibilitySettings();
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await _checkAccessibility();
+      },
+      onRefreshAccessibility: _checkAccessibility,
+      onStopAll: () => engine.remote.stopAll(),
+      onSelectPeer: (id) =>
+          ref.read(selectedPeerIdProvider.notifier).state = id,
+      onConnectUsb: () => engine.connectUsbNow(),
+      onPopoutChanged: (v) =>
+          setState(() => engine.remote.scrcpyPopoutMode = v),
+      onAlwaysOnTopChanged: (v) =>
+          setState(() => engine.remote.scrcpyAlwaysOnTop = v),
+      onAllowRemoteControlChanged: (v) async {
+        await engine.setAllowRemoteControl(v);
+        if (mounted) setState(() {});
+      },
     );
   }
 

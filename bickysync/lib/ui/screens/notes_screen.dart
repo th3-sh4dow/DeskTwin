@@ -5,6 +5,7 @@ import '../../core/formatters.dart';
 import '../../data/database.dart';
 import '../../providers/app_providers.dart';
 import '../theme.dart';
+import '../widgets/app_ui.dart';
 
 class NotesScreen extends ConsumerStatefulWidget {
   const NotesScreen({super.key});
@@ -35,8 +36,10 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
   }
 
   Future<void> _createNote() async {
-    final created =
-        await ref.read(syncEngineProvider).noteSync.createNote(title: '', body: '');
+    final created = await ref
+        .read(syncEngineProvider)
+        .noteSync
+        .createNote(title: '', body: '');
     _selectNote(created);
   }
 
@@ -69,9 +72,9 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
   Widget build(BuildContext context) {
     final notesAsync = ref.watch(activeNotesProvider);
     final snap = ref.watch(engineSnapshotProvider).valueOrNull;
-    final notes = notesAsync.valueOrNull ?? const [];
+    final notes = notesAsync.valueOrNull ?? const <Note>[];
 
-    // Keep open note updated live when remote edits arrive
+    // Keep the open note updated live when remote edits arrive.
     if (_selectedNoteId != null && !_isLocalEditing) {
       final matching = notes.where((n) => n.id == _selectedNoteId).toList();
       if (matching.isNotEmpty) {
@@ -89,19 +92,35 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth > 680;
+        final isWide = constraints.maxWidth >= 760;
+        final selectedMissing = _selectedNoteId != null &&
+            !notes.any((n) => n.id == _selectedNoteId);
+        if (selectedMissing && !_isLocalEditing) {
+          // Note was deleted on another device.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            setState(() {
+              _selectedNoteId = null;
+              _titleCtrl.clear();
+              _bodyCtrl.clear();
+            });
+          });
+        }
+
         final listPane = _NotesListPane(
           notes: notes,
           selectedId: _selectedNoteId,
+          compact: !isWide,
           lastLatencyMs: snap?.opSyncLatency.lastMs,
           onCreate: _createNote,
           onSelect: _selectNote,
-          onDelete: _deleteNote,
         );
         final editorPane = _NoteEditorPane(
           noteId: _selectedNoteId,
+          compact: !isWide,
           titleCtrl: _titleCtrl,
           bodyCtrl: _bodyCtrl,
+          lastLatencyMs: snap?.opSyncLatency.lastMs,
           onChanged: _onChanged,
           onDelete: _selectedNoteId != null
               ? () => _deleteNote(_selectedNoteId!)
@@ -110,12 +129,17 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
         );
 
         if (isWide) {
-          return Row(
-            children: [
-              SizedBox(width: 320, child: listPane),
-              const VerticalDivider(width: 1),
-              Expanded(child: editorPane),
-            ],
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: kContentMaxWidth),
+              child: Row(
+                children: [
+                  SizedBox(width: 340, child: listPane),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: editorPane),
+                ],
+              ),
+            ),
           );
         }
         return _selectedNoteId == null ? listPane : editorPane;
@@ -128,140 +152,195 @@ class _NotesListPane extends StatelessWidget {
   const _NotesListPane({
     required this.notes,
     required this.selectedId,
+    required this.compact,
     required this.lastLatencyMs,
     required this.onCreate,
     required this.onSelect,
-    required this.onDelete,
   });
 
   final List<Note> notes;
   final String? selectedId;
+  final bool compact;
   final double? lastLatencyMs;
   final VoidCallback onCreate;
-  final void Function(Note) onSelect;
-  final void Function(String) onDelete;
+  final ValueChanged<Note> onSelect;
 
   @override
   Widget build(BuildContext context) {
+    final count = '${notes.length} ${notes.length == 1 ? 'note' : 'notes'}';
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 12, 10),
+          padding: compact
+              ? const EdgeInsets.fromLTRB(18, 8, 18, 10)
+              : const EdgeInsets.fromLTRB(22, 24, 16, 14),
           child: Row(
             children: [
-              const Text(
-                'Shared Notes',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-              const Spacer(),
-              if (lastLatencyMs != null)
-                Container(
-                  margin: const EdgeInsets.only(right: 8),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppTheme.accent.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    'Synced ${formatMs(lastLatencyMs)}',
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: AppTheme.accent,
-                      fontWeight: FontWeight.w700,
-                      fontFamily: 'monospace',
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!compact)
+                      Text(
+                        'Shared notes',
+                        style: Theme.of(context).textTheme.headlineLarge,
+                      ),
+                    if (!compact) const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Text(
+                          compact ? count : '$count · local-first',
+                          style: compact
+                              ? Theme.of(context).textTheme.titleMedium
+                              : Theme.of(context).textTheme.bodySmall,
+                        ),
+                        if (lastLatencyMs != null) ...[
+                          const SizedBox(width: 8),
+                          Pill(
+                            label: 'SYNC ${formatMs(lastLatencyMs)}',
+                            color: AppTheme.accent,
+                          ),
+                        ],
+                      ],
                     ),
-                  ),
+                  ],
                 ),
-              IconButton.filled(
+              ),
+              const SizedBox(width: 10),
+              FilledButton.tonalIcon(
                 onPressed: onCreate,
-                icon: const Icon(Icons.add, size: 20),
-                tooltip: 'New note',
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(48, 46),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                icon: const Icon(Icons.add_rounded, size: 19),
+                label: const Text('New note'),
               ),
             ],
           ),
         ),
-        const Divider(height: 1),
         Expanded(
           child: notes.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.note_add_outlined,
-                          size: 40, color: AppTheme.textSecondary),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'No notes yet',
-                        style: TextStyle(color: AppTheme.textSecondary),
-                      ),
-                      const SizedBox(height: 10),
-                      FilledButton.icon(
-                        onPressed: onCreate,
-                        icon: const Icon(Icons.add, size: 18),
-                        label: const Text('Create note'),
-                      ),
-                    ],
-                  ),
+              ? EmptyState(
+                  icon: Icons.edit_note_rounded,
+                  title: 'No notes yet',
+                  message:
+                      'Write something here. It saves to this device first, then lands on your other device in milliseconds.',
+                  actionLabel: 'Create a note',
+                  onAction: onCreate,
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.all(10),
+                  padding: EdgeInsets.fromLTRB(
+                    compact ? 18 : 16,
+                    4,
+                    compact ? 18 : 16,
+                    24,
+                  ),
                   itemCount: notes.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 6),
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
                     final n = notes[index];
                     final selected = n.id == selectedId;
                     return Material(
                       color: selected
-                          ? AppTheme.accent.withValues(alpha: 0.12)
+                          ? AppTheme.accent.withValues(alpha: 0.09)
                           : AppTheme.surface,
-                      borderRadius: BorderRadius.circular(12),
-                      child: ListTile(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(
-                            color: selected ? AppTheme.accent : AppTheme.border,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(
+                          color: selected
+                              ? AppTheme.accent.withValues(alpha: 0.55)
+                              : AppTheme.border,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => onSelect(n),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 3,
+                                height: 42,
+                                margin: const EdgeInsets.only(top: 2, right: 11),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? AppTheme.accent
+                                      : AppTheme.borderStrong,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            n.title.isEmpty
+                                                ? 'Untitled note'
+                                                : n.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleSmall
+                                                ?.copyWith(
+                                                  fontSize: 15,
+                                                  color: n.title.isEmpty
+                                                      ? AppTheme.textSecondary
+                                                      : AppTheme.textPrimary,
+                                                ),
+                                          ),
+                                        ),
+                                        if (n.conflictOfId != null) ...[
+                                          const SizedBox(width: 6),
+                                          const Pill(
+                                            label: 'CONFLICT COPY',
+                                            color: AppTheme.warning,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      n.body.trim().isEmpty
+                                          ? 'No content yet'
+                                          : n.body.trim(),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            fontSize: 13.5,
+                                            color: AppTheme.textSecondary,
+                                            height: 1.4,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Edited ${formatRelativeTime(DateTime.fromMillisecondsSinceEpoch(n.updatedAtMs))}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            fontFamily: AppTheme.monoFamily,
+                                            fontSize: 10.5,
+                                            color: AppTheme.textMuted,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                n.title.isEmpty ? 'Untitled' : n.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w600, fontSize: 14),
-                              ),
-                            ),
-                            if (n.conflictOfId != null)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color:
-                                      AppTheme.warning.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: const Text(
-                                  'conflict',
-                                  style: TextStyle(
-                                    fontSize: 9.5,
-                                    color: AppTheme.warning,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                        subtitle: Text(
-                          n.body.isEmpty ? 'No content' : n.body,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 12, color: AppTheme.textSecondary),
-                        ),
-                        onTap: () => onSelect(n),
                       ),
                     );
                   },
@@ -275,16 +354,20 @@ class _NotesListPane extends StatelessWidget {
 class _NoteEditorPane extends StatelessWidget {
   const _NoteEditorPane({
     required this.noteId,
+    required this.compact,
     required this.titleCtrl,
     required this.bodyCtrl,
+    required this.lastLatencyMs,
     required this.onChanged,
     required this.onDelete,
     this.onBack,
   });
 
   final String? noteId;
+  final bool compact;
   final TextEditingController titleCtrl;
   final TextEditingController bodyCtrl;
+  final double? lastLatencyMs;
   final VoidCallback onChanged;
   final VoidCallback? onDelete;
   final VoidCallback? onBack;
@@ -292,71 +375,124 @@ class _NoteEditorPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (noteId == null) {
-      return const Center(
-        child: Text(
-          'Select or create a note.\nChanges save locally first and sync in ~20 ms bursts.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: AppTheme.textSecondary),
-        ),
+      return const EmptyState(
+        icon: Icons.sticky_note_2_outlined,
+        title: 'Pick a note to start writing',
+        message:
+            'Changes save locally first and sync to your paired devices in about 20 ms bursts.',
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              if (onBack != null)
-                IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: onBack,
-                ),
-              Expanded(
-                child: TextField(
-                  controller: titleCtrl,
-                  onChanged: (_) => onChanged(),
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
+    final horizontal = compact ? 18.0 : 32.0;
+    return ColoredBox(
+      color: compact ? AppTheme.bg : AppTheme.surface,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(horizontal, compact ? 4 : 22, horizontal, 14),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                if (onBack != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: IconButton(
+                      tooltip: 'Back to notes',
+                      onPressed: onBack,
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppTheme.surfaceElevated,
+                        foregroundColor: AppTheme.textPrimary,
+                      ),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 21),
+                    ),
                   ),
-                  decoration: const InputDecoration(
-                    hintText: 'Note title',
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
+                Expanded(
+                  child: Text(
+                    compact ? 'EDITING' : 'NOTE',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontSize: 9.5,
+                          color: AppTheme.textMuted,
+                        ),
                   ),
                 ),
-              ),
-              if (onDelete != null)
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, color: AppTheme.danger),
-                  tooltip: 'Delete note',
-                  onPressed: onDelete,
-                ),
-            ],
-          ),
-          const Divider(height: 1),
-          const SizedBox(height: 12),
-          Expanded(
-            child: TextField(
-              controller: bodyCtrl,
+                if (lastLatencyMs != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Pill(
+                      label: 'AUTO-SYNC ${formatMs(lastLatencyMs)}',
+                      color: AppTheme.accent,
+                      icon: Icons.bolt_rounded,
+                    ),
+                  ),
+                if (onDelete != null)
+                  IconButton(
+                    tooltip: 'Delete note',
+                    onPressed: onDelete,
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: AppTheme.danger,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: titleCtrl,
               onChanged: (_) => onChanged(),
-              maxLines: null,
-              expands: true,
-              textAlignVertical: TextAlignVertical.top,
-              style: const TextStyle(fontSize: 15, height: 1.5),
-              decoration: const InputDecoration(
-                hintText: 'Start typing… syncs automatically across your devices.',
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.next,
+              style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                    fontSize: compact ? 28 : 34,
+                    height: 1.1,
+                  ),
+              decoration: InputDecoration(
+                hintText: 'Note title',
+                hintStyle: Theme.of(context).textTheme.displaySmall?.copyWith(
+                      fontSize: compact ? 28 : 34,
+                      height: 1.1,
+                      color: AppTheme.textMuted.withValues(alpha: 0.7),
+                    ),
                 filled: false,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                isDense: true,
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            Container(height: 1, color: AppTheme.border),
+            const SizedBox(height: 12),
+            Expanded(
+              child: TextField(
+                controller: bodyCtrl,
+                onChanged: (_) => onChanged(),
+                maxLines: null,
+                expands: true,
+                textCapitalization: TextCapitalization.sentences,
+                textAlignVertical: TextAlignVertical.top,
+                keyboardType: TextInputType.multiline,
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      fontSize: 16.5,
+                      height: 1.62,
+                    ),
+                decoration: InputDecoration(
+                  hintText:
+                      'Start writing. It saves on this device and syncs automatically.',
+                  hintStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        fontSize: 16.5,
+                        height: 1.62,
+                        color: AppTheme.textMuted.withValues(alpha: 0.75),
+                      ),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

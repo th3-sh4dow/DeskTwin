@@ -113,7 +113,7 @@ class RemoteSessionManager {
   bool scrcpyAlwaysOnTop = false;
   bool _scrcpyWindowOpen = false;
   bool _scrcpyUpdating = false;
-  String _scrcpyTitle = 'BickySync Phone';
+  String _scrcpyTitle = 'DeskTwin Phone';
 
   Future<dynamic> _handleNativeWindowsCall(MethodCall call) async {
     if (call.method == 'onScrcpyInput') {
@@ -524,7 +524,7 @@ class RemoteSessionManager {
                       ? 'USB Turbo'
                       : (addr.isRelayed ? 'Relay' : 'LAN'));
               _scrcpyTitle =
-                  mode.isEmpty ? 'BickySync Phone' : 'BickySync Phone · $mode';
+                  mode.isEmpty ? 'DeskTwin Phone' : 'DeskTwin Phone · $mode';
               unawaited(
                 focusScrcpyWindow(
                   width: w > 0 ? w : 720,

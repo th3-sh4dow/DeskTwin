@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/formatters.dart';
+import '../../data/database.dart';
 import '../../providers/app_providers.dart';
 import '../theme.dart';
+import '../widgets/app_ui.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -68,294 +70,572 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
+  void _saveDeviceName() {
+    ref.read(syncEngineProvider).setDeviceName(_nameCtrl.text);
+    FocusScope.of(context).unfocus();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Device name updated')));
+  }
+
+  void _saveRelay() {
+    ref.read(syncEngineProvider).setRelayUrl(_relayCtrl.text);
+    FocusScope.of(context).unfocus();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(content: Text('Cloud relay URL saved')),
+      );
+  }
+
+  Future<void> _changeDownloadFolder() async {
+    final dir = await FilePicker.getDirectoryPath();
+    if (dir != null) {
+      await ref.read(syncEngineProvider).setDownloadDir(dir);
+      ref.invalidate(downloadDirectoryProvider);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final identity = ref.watch(identityProvider);
-    final peersAsync = ref.watch(pairedPeersProvider);
+    final snap = ref.watch(engineSnapshotProvider).valueOrNull;
+    final peers = ref.watch(pairedPeersProvider).valueOrNull ?? const <Peer>[];
     final downloadDir = ref.watch(downloadDirectoryProvider).valueOrNull;
+    final isWide = MediaQuery.sizeOf(context).width >= 760;
 
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'This Device',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _nameCtrl,
-                        decoration:
-                            const InputDecoration(labelText: 'Device Name'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    FilledButton(
-                      onPressed: () {
-                        ref
-                            .read(syncEngineProvider)
-                            .setDeviceName(_nameCtrl.text);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Device name updated')),
-                        );
-                      },
-                      child: const Text('Save'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'TLS Cert ID: ${formatShortFingerprint(identity.certFingerprintHex)} · Epoch: ${identity.epochId}',
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11.5,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 14),
-
-        // Cloudflare Zero-Knowledge Blind Relay (for restricted hostel/campus Wi-Fi & 4G/5G)
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.cloud_done_outlined, color: AppTheme.accentCyan),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Cloudflare Blind Relay (Hostel / Remote Fallback)',
-                        style: TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Used automatically over HTTPS/WSS port 443 when campus/hostel Wi-Fi blocks P2P or when outside on 4G/5G. All data is AES-256-GCM end-to-end encrypted — Cloudflare cannot read anything.',
-                  style:
-                      TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _relayCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Relay Worker URL',
-                          hintText: 'https://bickysync-relay.<you>.workers.dev',
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 920),
+        child: ListView(
+          padding: appPagePadding(context, top: isWide ? 24 : 8),
+          children: [
+            if (isWide)
+              const PageHeader(
+                title: 'Settings',
+                subtitle:
+                    'This device, clipboard, storage, relay, and trusted peers.',
+              ),
+            _SettingsCard(
+              icon: Icons.smartphone_rounded,
+              color: AppTheme.accent,
+              title: 'This device',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const AppMark(size: 40),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              snap?.deviceName ?? 'DeskTwin',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              'Listening on port ${snap?.boundPort ?? '—'}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    FilledButton(
-                      onPressed: () {
-                        ref
-                            .read(syncEngineProvider)
-                            .setRelayUrl(_relayCtrl.text);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Cloudflare relay URL saved')),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final field = TextField(
+                        controller: _nameCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        textInputAction: TextInputAction.done,
+                        decoration: const InputDecoration(
+                          labelText: 'Device name',
+                          prefixIcon: Icon(Icons.badge_outlined, size: 20),
+                        ),
+                        onSubmitted: (_) => _saveDeviceName(),
+                      );
+                      final save = FilledButton(
+                        onPressed: _saveDeviceName,
+                        child: const Text('Save name'),
+                      );
+                      if (constraints.maxWidth < 520) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            field,
+                            const SizedBox(height: 10),
+                            save,
+                          ],
                         );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: field),
+                          const SizedBox(width: 10),
+                          save,
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.bg.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.border),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.fingerprint_rounded,
+                            size: 17, color: AppTheme.textMuted),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'CERT ${formatShortFingerprint(identity.certFingerprintHex)}  ·  EPOCH ${identity.epochId}',
+                            style: const TextStyle(
+                              fontFamily: AppTheme.monoFamily,
+                              fontSize: 10.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            _SettingsCard(
+              icon: Icons.content_paste_rounded,
+              color: AppTheme.accentCyan,
+              title: 'Clipboard & privacy',
+              child: Column(
+                children: [
+                  _SwitchRow(
+                    icon: Icons.sync_alt_rounded,
+                    title: 'Auto-sync clipboard',
+                    subtitle:
+                        'Pushes copied text from this computer to paired devices. Ephemeral — never stored in the database.',
+                    value: _autoClipboard,
+                    onChanged: (val) async {
+                      setState(() => _autoClipboard = val);
+                      await ref
+                          .read(syncEngineProvider)
+                          .setAutoSendClipboard(val);
+                    },
+                  ),
+                  const Divider(height: 1),
+                  _SwitchRow(
+                    icon: Icons.shield_outlined,
+                    title: 'Filter sensitive clipboard items',
+                    subtitle:
+                        'Skips OTP codes, private keys, and API tokens before anything leaves this device.',
+                    value: _sensitiveFilter,
+                    onChanged: (val) async {
+                      setState(() => _sensitiveFilter = val);
+                      await ref
+                          .read(syncEngineProvider)
+                          .setSensitiveClipboardFilter(val);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            _SettingsCard(
+              icon: Icons.folder_open_rounded,
+              color: AppTheme.warning,
+              title: 'Storage & background',
+              child: Column(
+                children: [
+                  _ActionRow(
+                    icon: Icons.download_rounded,
+                    color: AppTheme.warning,
+                    title: 'Download folder',
+                    subtitle: downloadDir ?? 'Default Downloads/BickySync',
+                    mono: true,
+                    actionLabel: 'Change',
+                    onAction: _changeDownloadFolder,
+                  ),
+                  if (Platform.isWindows) ...[
+                    const Divider(height: 1),
+                    _SwitchRow(
+                      icon: Icons.power_settings_new_rounded,
+                      title: 'Start automatically with Windows',
+                      subtitle:
+                          'Runs quietly in the system tray so your phone always connects instantly.',
+                      value: _launchAtStartup,
+                      onChanged: (val) async {
+                        setState(() => _launchAtStartup = val);
+                        await ref
+                            .read(windowsTrayProvider)
+                            ?.setLaunchAtStartup(val);
                       },
-                      child: const Text('Save'),
                     ),
                   ],
+                  if (Platform.isAndroid) ...[
+                    const Divider(height: 1),
+                    _ActionRow(
+                      icon: Icons.battery_saver_rounded,
+                      color: AppTheme.accent,
+                      title: 'Unrestricted background sync',
+                      subtitle:
+                          'Exempts DeskTwin from Android battery optimization so instant sync keeps working with the screen off.',
+                      actionLabel: 'Configure',
+                      onAction: () => ref
+                          .read(androidServiceProvider)
+                          ?.requestBatteryExemption(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            _SettingsCard(
+              icon: Icons.cloud_done_rounded,
+              color: AppTheme.accentCyan,
+              title: 'Cloud relay fallback',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Used automatically over HTTPS/WSS port 443 when campus or hostel Wi-Fi blocks direct connections, or when you are away on mobile data. Traffic is AES-256-GCM end-to-end encrypted — the relay cannot read it.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          height: 1.45,
+                        ),
+                  ),
+                  const SizedBox(height: 14),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final field = TextField(
+                        controller: _relayCtrl,
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        decoration: const InputDecoration(
+                          labelText: 'Relay Worker URL',
+                          hintText: 'https://bickysync-relay.you.workers.dev',
+                          prefixIcon: Icon(Icons.link_rounded, size: 20),
+                        ),
+                      );
+                      final save = FilledButton.tonal(
+                        onPressed: _saveRelay,
+                        child: const Text('Save relay'),
+                      );
+                      if (constraints.maxWidth < 560) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            field,
+                            const SizedBox(height: 10),
+                            save,
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: field),
+                          const SizedBox(width: 10),
+                          save,
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            _SettingsCard(
+              icon: Icons.devices_rounded,
+              color: AppTheme.accent,
+              title: 'Paired devices',
+              trailing: peers.isEmpty
+                  ? null
+                  : Pill(
+                      label: '${peers.length} TRUSTED',
+                      color: AppTheme.accent,
+                    ),
+              child: peers.isEmpty
+                  ? Row(
+                      children: [
+                        const Icon(Icons.link_off_rounded,
+                            size: 18, color: AppTheme.textMuted),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Text(
+                            'No paired devices yet. Pair from the Home or More tab.',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        for (var i = 0; i < peers.length; i++) ...[
+                          if (i > 0) const Divider(height: 1),
+                          _PeerSettingsBlock(
+                            peer: peers[i],
+                            onUnpair: () => ref
+                                .read(syncEngineProvider)
+                                .unpairPeer(peers[i].deviceId),
+                            onAutoAccept: (val) => ref
+                                .read(repositoryProvider)
+                                .updatePeerAutoAccept(peers[i].deviceId, val),
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
+            const SizedBox(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.lock_outline_rounded,
+                    size: 14, color: AppTheme.textMuted),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'Keys stay on your devices. DeskTwin has no account and no cloud storage.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppTheme.textMuted,
+                          fontSize: 12,
+                        ),
+                  ),
                 ),
               ],
             ),
-          ),
+          ],
         ),
+      ),
+    );
+  }
+}
 
-        const SizedBox(height: 14),
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.child,
+    this.trailing,
+  });
 
-        // Clipboard & Transfer Defaults
-        Card(
-          child: Column(
+  final IconData icon;
+  final Color color;
+  final String title;
+  final Widget child;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              SwitchListTile(
-                title: const Text('Auto-sync clipboard (Windows)'),
-                subtitle: const Text(
-                  'Pushes copied text automatically to paired devices. Ephemeral — never stored in DB.',
-                  style: TextStyle(fontSize: 12),
-                ),
-                value: _autoClipboard,
-                onChanged: (val) async {
-                  setState(() => _autoClipboard = val);
-                  await ref
-                      .read(syncEngineProvider)
-                      .setAutoSendClipboard(val);
-                },
+              GlyphTile(icon: icon, color: color, size: 38, iconSize: 19),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Text(title, style: Theme.of(context).textTheme.titleMedium),
               ),
-              const Divider(height: 1),
-              SwitchListTile(
-                title: const Text('Filter sensitive clipboard items'),
-                subtitle: const Text(
-                  'Skips OTP codes, private keys, and API tokens.',
-                  style: TextStyle(fontSize: 12),
-                ),
-                value: _sensitiveFilter,
-                onChanged: (val) async {
-                  setState(() => _sensitiveFilter = val);
-                  await ref
-                      .read(syncEngineProvider)
-                      .setSensitiveClipboardFilter(val);
-                },
-              ),
-              const Divider(height: 1),
-              ListTile(
-                title: const Text('Download folder'),
-                subtitle: Text(
-                  downloadDir ?? 'Default Downloads/BickySync',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                trailing: TextButton(
-                  onPressed: () async {
-                    final dir = await FilePicker.getDirectoryPath();
-                    if (dir != null) {
-                      await ref.read(syncEngineProvider).setDownloadDir(dir);
-                      ref.invalidate(downloadDirectoryProvider);
-                    }
-                  },
-                  child: const Text('Change'),
-                ),
-              ),
-              if (Platform.isWindows) ...[
-                const Divider(height: 1),
-                SwitchListTile(
-                  title: const Text('Start automatically with Windows'),
-                  subtitle: const Text(
-                    'Runs silently in the system tray so your phone always connects instantly.',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                  value: _launchAtStartup,
-                  onChanged: (val) async {
-                    setState(() => _launchAtStartup = val);
-                    await ref
-                        .read(windowsTrayProvider)
-                        ?.setLaunchAtStartup(val);
-                  },
-                ),
-              ],
-              if (Platform.isAndroid) ...[
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('Allow unrestricted background sync'),
-                  subtitle: const Text(
-                    'Exempts BickySync from Doze so instant sync keeps working with screen off.',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                  trailing: FilledButton.tonal(
-                    onPressed: () => ref
-                        .read(androidServiceProvider)
-                        ?.requestBatteryExemption(),
-                    child: const Text('Configure'),
-                  ),
-                ),
-              ],
+              if (trailing != null) trailing!,
             ],
           ),
-        ),
+          const SizedBox(height: 16),
+          child,
+        ],
+      ),
+    );
+  }
+}
 
-        const SizedBox(height: 14),
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
 
-        // Paired Peers Management
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      secondary: Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: Icon(icon, color: AppTheme.textSecondary, size: 21),
+      ),
+      title: Text(title, style: Theme.of(context).textTheme.titleSmall),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+      ),
+      value: value,
+      onChanged: onChanged,
+    );
+  }
+}
+
+class _ActionRow extends StatelessWidget {
+  const _ActionRow({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.actionLabel,
+    required this.onAction,
+    this.mono = false,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final String actionLabel;
+  final VoidCallback onAction;
+  final bool mono;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2, right: 12),
+            child: Icon(icon, color: color, size: 21),
+          ),
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Paired Devices',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                Text(title, style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  maxLines: mono ? 2 : 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontFamily: mono ? AppTheme.monoFamily : null,
+                        fontSize: mono ? 11 : 12.5,
+                      ),
                 ),
-                const SizedBox(height: 8),
-                peersAsync.when(
-                  data: (peers) {
-                    if (peers.isEmpty) {
-                      return const Text(
-                        'No paired devices yet.',
-                        style: TextStyle(
-                            color: AppTheme.textSecondary, fontSize: 12.5),
-                      );
-                    }
-                    return Column(
-                      children: peers
-                          .map(
-                            (p) => Column(
-                              children: [
-                                ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: Icon(
-                                    p.deviceType == 'desktop'
-                                        ? Icons.computer_rounded
-                                        : Icons.smartphone_rounded,
-                                    color: AppTheme.accent,
-                                  ),
-                                  title: Text(p.name),
-                                  subtitle: Text(
-                                    'LAN: ${p.lastKnownIp ?? "—"} · Tailscale: ${p.tailscaleIp ?? "—"}',
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      fontFamily: 'monospace',
-                                    ),
-                                  ),
-                                  trailing: TextButton(
-                                    onPressed: () => ref
-                                        .read(syncEngineProvider)
-                                        .unpairPeer(p.deviceId),
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: AppTheme.danger,
-                                    ),
-                                    child: const Text('Unpair'),
-                                  ),
-                                ),
-                                SwitchListTile(
-                                  dense: true,
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text(
-                                    'Auto-accept files from this device',
-                                    style: TextStyle(fontSize: 13),
-                                  ),
-                                  value: p.autoAcceptFiles,
-                                  onChanged: (val) => ref
-                                      .read(repositoryProvider)
-                                      .updatePeerAutoAccept(p.deviceId, val),
-                                ),
-                                const Divider(),
-                              ],
-                            ),
-                          )
-                          .toList(),
-                    );
-                  },
-                  loading: () => const SizedBox.shrink(),
-                  error: (_, __) => const SizedBox.shrink(),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: onAction,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  child: Text(actionLabel),
                 ),
               ],
             ),
           ),
-        ),
-      ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PeerSettingsBlock extends StatelessWidget {
+  const _PeerSettingsBlock({
+    required this.peer,
+    required this.onUnpair,
+    required this.onAutoAccept,
+  });
+
+  final Peer peer;
+  final VoidCallback onUnpair;
+  final ValueChanged<bool> onAutoAccept;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              GlyphTile(
+                icon: peer.deviceType == 'desktop'
+                    ? Icons.computer_rounded
+                    : Icons.smartphone_rounded,
+                color: AppTheme.accentCyan,
+                size: 42,
+                iconSize: 21,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(peer.name, style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 3),
+                    Text(
+                      'LAN: ${peer.lastKnownIp ?? '—'}\nTailscale: ${peer.tailscaleIp ?? '—'}',
+                      style: const TextStyle(
+                        fontFamily: AppTheme.monoFamily,
+                        fontSize: 10.5,
+                        height: 1.5,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              TextButton(
+                onPressed: onUnpair,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.danger,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                child: const Text('Unpair'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(
+              'Auto-accept files',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 13.5),
+            ),
+            subtitle: Text(
+              'Receive files from this device without asking.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            value: peer.autoAcceptFiles,
+            onChanged: onAutoAccept,
+          ),
+        ],
+      ),
     );
   }
 }

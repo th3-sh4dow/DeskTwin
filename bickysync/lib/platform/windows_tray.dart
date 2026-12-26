@@ -22,7 +22,7 @@ class WindowsTrayController with WindowListener, TrayListener {
   bool _initialized = false;
   bool _allowClose = false;
 
-  Future<void> init() async {
+  Future<void> init({bool startMinimized = false}) async {
     if (!Platform.isWindows || _initialized) return;
     _initialized = true;
 
@@ -31,40 +31,44 @@ class WindowsTrayController with WindowListener, TrayListener {
       size: Size(1180, 760),
       minimumSize: Size(860, 580),
       center: true,
-      title: 'BickySync',
+      title: 'DeskTwin',
     );
     await windowManager.waitUntilReadyToShow(windowOptions, () async {
-      await windowManager.show();
-      await windowManager.focus();
+      if (startMinimized) {
+        await windowManager.hide();
+      } else {
+        await windowManager.show();
+        await windowManager.focus();
+      }
     });
     await windowManager.setPreventClose(true);
     windowManager.addListener(this);
 
-    // Setup launch at startup (best-effort)
+    // Setup launch at startup (starts silently in system tray with --background)
     try {
       final info = await PackageInfo.fromPlatform();
       launchAtStartup.setup(
-        appName: info.appName.isEmpty ? 'BickySync' : info.appName,
+        appName: info.appName.isEmpty ? 'DeskTwin' : info.appName,
         appPath: Platform.resolvedExecutable,
+        args: const <String>['--background'],
       );
     } catch (_) {}
 
-    // Setup system tray menu
+    // Setup system tray icon & menu
     try {
       trayManager.addListener(this);
-      await trayManager.setToolTip('BickySync — Local Sync');
+      await trayManager.setIcon('assets/desktwin.ico');
+      await trayManager.setToolTip('DeskTwin — Always-on Local & Remote Sync');
       final menu = Menu(
         items: [
-          MenuItem(key: 'show', label: 'Open BickySync'),
+          MenuItem(key: 'show', label: 'Open DeskTwin'),
           MenuItem(key: 'clipboard', label: 'Send Clipboard'),
           MenuItem.separator(),
-          MenuItem(key: 'quit', label: 'Quit BickySync'),
+          MenuItem(key: 'quit', label: 'Quit DeskTwin'),
         ],
       );
       await trayManager.setContextMenu(menu);
-    } catch (_) {
-      // Tray icon asset is optional in debug builds; window still works cleanly.
-    }
+    } catch (_) {}
   }
 
   Future<bool> isLaunchAtStartupEnabled() async {

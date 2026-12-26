@@ -460,7 +460,7 @@ class SyncEngine {
   Future<void> connectUsbNow() async {
     await usbTunnel.checkNow(autoDial: true);
     if (!snapshot.sessions.any((s) => s.isUsb)) {
-      _emitToast('No USB phone ready yet — enable USB Debugging & open BickySync on phone');
+      _emitToast('No USB phone ready yet — enable USB Debugging & open DeskTwin on phone');
     }
   }
 

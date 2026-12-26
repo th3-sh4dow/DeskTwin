@@ -55,7 +55,7 @@ class AndroidServiceController {
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'bickysync_link',
-        channelName: 'BickySync Local Link',
+        channelName: 'DeskTwin Local Link',
         channelDescription:
             'Keeps your encrypted local Wi-Fi link active for instant sync.',
         channelImportance: NotificationChannelImportance.LOW,
@@ -132,7 +132,7 @@ class AndroidServiceController {
       }
       await FlutterForegroundTask.startService(
         serviceId: 53318,
-        notificationTitle: 'BickySync',
+        notificationTitle: 'DeskTwin',
         notificationText: statusText,
         notificationButtons: const [
           NotificationButton(id: 'send_clipboard', text: 'Send clipboard'),
@@ -150,7 +150,7 @@ class AndroidServiceController {
     try {
       if (await isRunning()) {
         await FlutterForegroundTask.updateService(
-          notificationTitle: 'BickySync',
+          notificationTitle: 'DeskTwin',
           notificationText: statusText,
         );
       }

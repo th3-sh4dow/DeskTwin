@@ -45,7 +45,7 @@ class ScreenCaptureService : Service() {
 
         val notif = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
-            .setContentTitle("BickySync Screen Share")
+            .setContentTitle("DeskTwin Screen Share")
             .setContentText("Sharing phone screen with your paired PC")
             .setOngoing(true)
             .build()

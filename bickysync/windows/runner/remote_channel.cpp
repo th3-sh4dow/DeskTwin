@@ -715,7 +715,7 @@ void OpenOrUpdateScrcpyWindow(const std::string& title, int src_w, int src_h,
     g_scrcpy_class_registered = true;
   }
 
-  const std::wstring wtitle = Utf8ToWide(title.empty() ? "BickySync Phone" : title);
+  const std::wstring wtitle = Utf8ToWide(title.empty() ? "DeskTwin Phone" : title);
   if (!g_scrcpy_hwnd) {
     const DWORD style = WS_OVERLAPPEDWINDOW;
     const DWORD ex_style = always_on_top ? WS_EX_TOPMOST : 0;
@@ -782,7 +782,7 @@ void RegisterRemoteControlChannel(flutter::FlutterEngine* engine) {
           }
           result->Success(EncodableValue(true));
         } else if (call.method_name() == "openScrcpyWindow") {
-          std::string title = "BickySync Phone";
+          std::string title = "DeskTwin Phone";
           int w = 720;
           int h = 1600;
           bool top = false;
@@ -816,7 +816,7 @@ void RegisterRemoteControlChannel(flutter::FlutterEngine* engine) {
                       std::abs(new_aspect - g_scrcpy_aspect) > 0.12;
                   g_scrcpy_bitmap = std::move(bmp);
                   if (!g_scrcpy_hwnd) {
-                    OpenOrUpdateScrcpyWindow("BickySync Phone", fw, fh, false);
+                    OpenOrUpdateScrcpyWindow("DeskTwin Phone", fw, fh, false);
                   } else if (orientation_changed) {
                     ResizeScrcpyWindowToAspect(g_scrcpy_hwnd, fw, fh, false);
                   }

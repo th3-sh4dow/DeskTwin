@@ -6,7 +6,7 @@ class SyncConstants {
   SyncConstants._();
 
   // App identity
-  static const String appName = 'BickySync';
+  static const String appName = 'DeskTwin';
   static const int protocolVersion = 1;
   static const int minSupportedProtocolVersion = 1;
 

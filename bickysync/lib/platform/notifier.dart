@@ -64,7 +64,7 @@ class AppNotifier {
 \$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
 \$xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>$t</text><text>$b</text></binding></visual></toast>')
 \$toast = [Windows.UI.Notifications.ToastNotification]::new(\$xml)
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('BickySync').Show(\$toast)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('DeskTwin').Show(\$toast)
 ''';
       await Process.run(
         'powershell',

@@ -7,11 +7,12 @@
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-  // Single-instance guard: bring existing BickySync window to front if already running.
+  // Single-instance guard: wake existing DeskTwin window (even if hidden in tray).
   HANDLE mutex = ::CreateMutexW(nullptr, TRUE, L"Global\\BickySyncSingleInstanceMutex");
   if (mutex != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
-    HWND existing = ::FindWindowW(nullptr, L"BickySync");
+    HWND existing = ::FindWindowW(nullptr, L"DeskTwin");
     if (existing != nullptr) {
+      ::ShowWindow(existing, SW_SHOW);
       ::ShowWindow(existing, SW_RESTORE);
       ::SetForegroundWindow(existing);
     }
@@ -39,7 +40,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(80, 60);
   Win32Window::Size size(1180, 760);
-  if (!window.Create(L"BickySync", origin, size)) {
+  if (!window.Create(L"DeskTwin", origin, size)) {
     if (mutex != nullptr) ::CloseHandle(mutex);
     return EXIT_FAILURE;
   }

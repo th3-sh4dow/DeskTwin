@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'crypto/identity.dart';
@@ -14,8 +15,10 @@ import 'providers/app_providers.dart';
 import 'ui/home_shell.dart';
 import 'ui/theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  final startMinimized =
+      args.contains('--background') || args.contains('--tray');
 
   // Initialize local SQLite (Drift) database — source of truth.
   final db = AppDatabase();
@@ -41,7 +44,7 @@ Future<void> main() async {
         await db.close();
       },
     );
-    await tray.init();
+    await tray.init(startMinimized: startMinimized);
   }
 
   if (Platform.isAndroid) {
@@ -52,6 +55,20 @@ Future<void> main() async {
     await androidSvc.init();
     unawaited(androidSvc.startService());
   }
+
+  // Draw behind transparent system bars so the Android layout feels native
+  // and edge-to-edge instead of sitting inside a letterboxed window.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarIconBrightness: Brightness.light,
+      systemNavigationBarDividerColor: Colors.transparent,
+    ),
+  );
 
   runApp(
     ProviderScope(
@@ -74,7 +91,7 @@ class BickySyncApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'BickySync',
+      title: 'DeskTwin',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark(),
       home: const HomeShell(),
