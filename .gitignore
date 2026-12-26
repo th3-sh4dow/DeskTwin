@@ -1,0 +1,38 @@
+# Build outputs & binaries
+**/build/
+**/.dart_tool/
+**/.flutter-plugins*
+**/.packages
+**/ephemeral/
+*.apk
+*.aab
+*.exe
+*.dll
+*.so
+*.pdb
+*.ilk
+
+# Node / Cloudflare Wrangler
+**/node_modules/
+**/.wrangler/
+**/.dev.vars
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local runtime data & secrets (never commit!)
+*.sqlite
+*.sqlite-*
+*.db
+*.bin
+*.pem
+*.key
+*.jks
+*.keystore
+key.properties
+local.properties
+*.log
