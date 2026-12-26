@@ -2,13 +2,17 @@
   <img src="docs/desktwin_banner.jpg" alt="DeskTwin — One Desk. Every Device." width="760" />
 </p>
 
-# DeskTwin (PcSync)
+# DeskTwin
 
-Local-first, zero-cloud **Windows ↔ Android** sync, file beaming, and remote-control app + optional **zero-knowledge Cloudflare Blind Relay** fallback for restricted hostel/campus Wi-Fi and 4G/5G remote access.
+[![Release](https://img.shields.io/github/v/release/th3-sh4dow/DeskTwin?color=10B981)](https://github.com/th3-sh4dow/DeskTwin/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-22D3EE.svg)](LICENSE)
+[![CI](https://github.com/th3-sh4dow/DeskTwin/actions/workflows/ci.yml/badge.svg)](https://github.com/th3-sh4dow/DeskTwin/actions/workflows/ci.yml)
+
+Local-first, open-source **Windows ↔ Android** sync, file beaming, and remote-control app — with **USB Wired Turbo (`<1 ms`)**, **Direct LAN TLS 1.3**, and an optional **zero-knowledge Cloudflare Blind Relay** fallback for restricted hostel/campus Wi-Fi and 4G/5G remote access.
 
 ## Quick Install
 
-Download the latest builds from [**GitHub Releases (`v4.0.0`)**](https://github.com/th3-sh4dow/PcSync/releases/latest):
+Download the latest builds from [**GitHub Releases (`v4.0.0`)**](https://github.com/th3-sh4dow/DeskTwin/releases/latest):
 
 ### 1. Windows (`DeskTwin-Setup-v4.0.0.exe`)
 1. Download **`DeskTwin-Setup-v4.0.0.exe`** and run it.
@@ -17,7 +21,7 @@ Download the latest builds from [**GitHub Releases (`v4.0.0`)**](https://github.
 
 *(Or install in one PowerShell command:)*
 ```powershell
-irm https://github.com/th3-sh4dow/PcSync/releases/latest/download/DeskTwin-Setup-v4.0.0.exe -OutFile "$env:TEMP\DeskTwin-Setup.exe"; Start-Process "$env:TEMP\DeskTwin-Setup.exe" -Wait
+irm https://github.com/th3-sh4dow/DeskTwin/releases/latest/download/DeskTwin-Setup-v4.0.0.exe -OutFile "$env:TEMP\DeskTwin-Setup.exe"; Start-Process "$env:TEMP\DeskTwin-Setup.exe" -Wait
 ```
 
 ### 2. Android (`DeskTwin-v4.0.0-android-release.apk`)
@@ -54,8 +58,12 @@ flutter test
 flutter build windows --release
 flutter build apk --release
 
-# Cloudflare Blind Relay
+# Cloudflare Blind Relay (self-host your own in 1 command)
 cd ..\relay_cloudflare
 wrangler login
 wrangler deploy
 ```
+
+## Contributing & License
+- Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+- Licensed under the [MIT License](LICENSE).
