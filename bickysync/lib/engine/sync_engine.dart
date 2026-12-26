@@ -14,6 +14,7 @@ import '../data/repositories.dart';
 import '../discovery/discovery_service.dart';
 import '../discovery/udp_announcer.dart';
 import '../platform/notifier.dart';
+import '../platform/usb_tunnel.dart';
 import '../protocol/framing.dart';
 import '../protocol/messages.dart';
 import '../protocol/relay_transport.dart';
@@ -22,6 +23,7 @@ import 'clipboard_manager.dart';
 import 'file_transfer_manager.dart';
 import 'note_sync_manager.dart';
 import 'pairing_manager.dart';
+import 'remote_session_manager.dart';
 
 enum SessionStatus { disconnected, connecting, handshaking, syncing, live }
 
@@ -37,6 +39,7 @@ class PeerSessionState {
     required this.lastActivityAt,
     required this.capabilities,
     this.isRelayed = false,
+    this.isUsb = false,
     this.lastRttMs,
   });
 
@@ -50,6 +53,7 @@ class PeerSessionState {
   final DateTime lastActivityAt;
   final List<String> capabilities;
   final bool isRelayed;
+  final bool isUsb;
   final double? lastRttMs;
 }
 
@@ -136,6 +140,7 @@ class _ActivePeerSession {
         lastActivityAt: lastActivityAt,
         capabilities: capabilities,
         isRelayed: conn.isRelayed,
+        isUsb: remoteIp == '127.0.0.1' && !conn.isRelayed,
         lastRttMs: lastRttMs,
       );
 }
@@ -158,6 +163,8 @@ class SyncEngine {
   late final NoteSyncManager noteSync;
   late final ClipboardSyncManager clipboardSync;
   late final FileTransferManager fileTransfers;
+  late final RemoteSessionManager remote;
+  late final UsbTunnelManager usbTunnel;
   final PairingTokenManager tokenManager = PairingTokenManager();
   final SecureKeyStore _secretStore = SecureKeyStore();
 
@@ -194,6 +201,7 @@ class SyncEngine {
   EncryptedRelayConnection? _activeCodeRelayConn;
   bool _autoSendClipboard = true;
   bool _sensitiveClipboardFilter = true;
+  bool _allowRemoteControl = true;
   String? _lastClipboardBanner;
   DateTime? _lastSyncAt;
   int _reconnectBackoffIdx = 0;
@@ -238,6 +246,10 @@ class SyncEngine {
         await repository.getBoolSetting('auto_send_clipboard', defaultValue: true);
     _sensitiveClipboardFilter = await repository.getBoolSetting(
       'sensitive_clipboard_filter',
+      defaultValue: true,
+    );
+    _allowRemoteControl = await repository.getBoolSetting(
+      'allow_remote_control',
       defaultValue: true,
     );
     final customDir = await repository.getSetting('download_dir');
@@ -326,6 +338,34 @@ class SyncEngine {
     );
     fileTransfers.setCustomDownloadDir(customDir);
 
+    remote = RemoteSessionManager(
+      transport: transport,
+      localDeviceId: identity.deviceId,
+      sendControlMessage: _sendControlToPeer,
+      getPeerAddress: (peerId) {
+        final s = _sessions[peerId];
+        if (s == null) return null;
+        return (
+          ip: s.remoteIp,
+          port: s.remotePort,
+          isRelayed: s.conn.isRelayed,
+          isUsb: !s.conn.isRelayed && s.remoteIp == '127.0.0.1',
+        );
+      },
+      getPeerRelayInfo: (peerId) {
+        if (_relayUrl.isEmpty) return null;
+        final secret = _relaySecrets[peerId];
+        if (secret == null || secret.isEmpty) return null;
+        return (
+          relayUrl: _relayUrl,
+          roomId: RelayCrypto.deriveRoomId(secret),
+          aesKey: RelayCrypto.deriveKey(secret),
+          slotId: _localSlotId,
+        );
+      },
+      isRemoteControlAllowed: () => _allowRemoteControl,
+    );
+
     // Trigger native OS notification (heads-up banner on Android / Toast on Windows)
     // the moment any file finishes arriving and passes SHA-256 verification!
     _fileReceivedSub = fileTransfers.receivedFilesStream.listen((evt) {
@@ -366,7 +406,50 @@ class SyncEngine {
     // the zero-knowledge Cloudflare Blind Relay (WSS port 443).
     _scheduleRelayFallback();
 
+    // Auto-detect USB cable (`adb forward` + `adb reverse`) for <1 ms Wired Turbo mode!
+    usbTunnel = UsbTunnelManager(
+      onTunnelReady: _tryUpgradeToUsbTunnel,
+    );
+    unawaited(usbTunnel.start());
+
     _emitState();
+  }
+
+  /// Tier-1 transport: upgrades any paired session to USB cable (`127.0.0.1:53328`)
+  /// the instant an Android phone is plugged in via USB!
+  Future<void> _tryUpgradeToUsbTunnel(int localPort) async {
+    if (!_running) return;
+    final peers = await repository.getAllPeers();
+    for (final peer in peers) {
+      final current = _sessions[peer.deviceId];
+      if (current != null &&
+          !current.conn.isRelayed &&
+          current.remoteIp == '127.0.0.1') {
+        return; // Already running on USB Wired Turbo!
+      }
+      try {
+        await _dialPeer(
+          host: '127.0.0.1',
+          port: localPort,
+          expectedDeviceId: peer.deviceId,
+          initiatePair: false,
+        );
+        return;
+      } catch (e) {
+        await repository.logDiagnostic(
+          'usb',
+          'USB dial attempt failed',
+          detail: '127.0.0.1:$localPort -> $e',
+        );
+      }
+    }
+  }
+
+  Future<void> connectUsbNow() async {
+    await usbTunnel.checkNow(autoDial: true);
+    if (!snapshot.sessions.any((s) => s.isUsb)) {
+      _emitToast('No USB phone ready yet — enable USB Debugging & open BickySync on phone');
+    }
   }
 
   // ---------- Public actions ----------
@@ -391,6 +474,17 @@ class SyncEngine {
     if (trimmed.isEmpty) return;
     _deviceName = trimmed;
     await repository.setSetting('device_name', trimmed);
+    _emitState();
+  }
+
+  bool get allowRemoteControl => _allowRemoteControl;
+
+  Future<void> setAllowRemoteControl(bool enabled) async {
+    _allowRemoteControl = enabled;
+    await repository.setSetting('allow_remote_control', enabled.toString());
+    if (!enabled) {
+      await remote.stopAll(notifyPeer: true);
+    }
     _emitState();
   }
 
@@ -1112,6 +1206,10 @@ class SyncEngine {
     }
 
     final helloMsg = _buildHelloMessage();
+    // Attach ECDSA signature bound to the server's TLS certificate fingerprint
+    // so the server cryptographically verifies our identity inside TLS 1.3!
+    helloMsg['certPem'] = identity.certPem;
+    helloMsg['sig'] = identity.signChallenge(certFp);
     conn.sendJson(helloMsg);
 
     await _attachControlSession(
@@ -1128,27 +1226,30 @@ class SyncEngine {
   Future<void> _handleIncomingConnection(FramedTlsConnection conn) async {
     final remoteIp = conn.remoteAddress;
 
-    // Wait briefly for the first frame so we can route BULK vs CONTROL.
+    // Wait briefly for the first frame so we can route BULK vs CONTROL (lossless!).
     DecodedFrame firstFrame;
     try {
-      firstFrame = await conn.frames.first.timeout(SyncConstants.handshakeTimeout);
+      firstFrame = await conn.nextFrame(timeout: SyncConstants.handshakeTimeout);
     } catch (_) {
       await conn.close();
       return;
     }
 
     if (firstFrame.type == FrameType.json &&
-        firstFrame.json['type'] == MsgType.bulkAuth) {
-      // Verify cert belongs to a paired peer before accepting bulk upload.
-      final peerCert = conn.peerCertificate;
-      if (peerCert != null) {
-        final certFp = DeviceIdentity.fingerprintFromX509(peerCert);
-        final paired = await repository.getPeerById(certFp);
-        if (paired == null) {
-          await conn.close();
-          return;
-        }
+        firstFrame.json['type'] == MsgType.remoteBulkAuth) {
+      final claimed = firstFrame.json['deviceId'] as String?;
+      final paired = claimed != null ? await repository.getPeerById(claimed) : null;
+      if (paired == null) {
+        await conn.close();
+        return;
       }
+      await remote.handleIncomingBulkStream(conn, firstFrame.json);
+      return;
+    }
+
+    if (firstFrame.type == FrameType.json &&
+        firstFrame.json['type'] == MsgType.bulkAuth) {
+      // Token validation inside handleIncomingBulkConnection protects the upload!
       await fileTransfers.handleIncomingBulkConnection(conn, firstFrame.json);
       return;
     }
@@ -1168,17 +1269,38 @@ class SyncEngine {
     }
     _lastIncomingFromIp[remoteIp] = DateTime.now();
 
+    // Cryptographic client identity verification inside TLS 1.3:
+    // Accept either a native mTLS client cert OR an ECDSA-signed `hello` bound
+    // to our own server certificate fingerprint (required on dart:io BoringSSL).
+    String? certFp;
     final peerCert = conn.peerCertificate;
-    if (peerCert == null) {
+    if (peerCert != null) {
+      certFp = DeviceIdentity.fingerprintFromX509(peerCert);
+    } else if (firstFrame.type == FrameType.json &&
+        firstFrame.json['type'] == MsgType.hello) {
+      final clientCertPem = firstFrame.json['certPem'] as String?;
+      final clientSig = firstFrame.json['sig'] as String?;
+      if (clientCertPem != null &&
+          clientCertPem.contains('BEGIN CERTIFICATE') &&
+          clientSig != null &&
+          DeviceIdentity.verifyChallenge(
+            certPem: clientCertPem,
+            challenge: identity.certFingerprintHex,
+            sigHex: clientSig,
+          )) {
+        certFp = DeviceIdentity.fingerprintFromPem(clientCertPem);
+      }
+    }
+
+    if (certFp == null) {
       await repository.logRejectedAttempt(
-        claimedName: 'Unknown',
+        claimedName: (firstFrame.json['name'] as String?) ?? 'Unknown',
         remoteIp: remoteIp,
-        reason: 'Missing client TLS certificate',
+        reason: 'Missing or invalid client TLS identity proof',
       );
       await conn.close();
       return;
     }
-    final certFp = DeviceIdentity.fingerprintFromX509(peerCert);
 
     // Send our hello right away.
     conn.sendJson(_buildHelloMessage());
@@ -1207,7 +1329,7 @@ class SyncEngine {
     DecodedFrame helloFrame;
     try {
       helloFrame = initialHelloFrame ??
-          await conn.frames.first.timeout(SyncConstants.handshakeTimeout);
+          await conn.nextFrame(timeout: SyncConstants.handshakeTimeout);
     } catch (_) {
       await conn.close();
       return;
@@ -1225,7 +1347,9 @@ class SyncEngine {
     final deviceType = (hello['deviceType'] as String?) ?? 'other';
     final protoVersion = (hello['protoVersion'] as num?)?.toInt() ?? 1;
     final announcedPort =
-        (hello['tcpPort'] as num?)?.toInt() ?? remotePort;
+        remoteIp == '127.0.0.1'
+            ? SyncConstants.usbForwardPort
+            : ((hello['tcpPort'] as num?)?.toInt() ?? remotePort);
     final capabilities = (hello['capabilities'] as List?)
             ?.whereType<String>()
             .toList() ??
@@ -1273,10 +1397,13 @@ class SyncEngine {
     }
 
     // Single-session-per-peer rule (LocalSend 409 rule).
-    // Exception: a direct LAN connection upgrades & replaces an existing relay session.
+    // Priority upgrade ladder: USB (127.0.0.1) > Direct LAN > Cloudflare Relay!
+    final incomingIsUsb = remoteIp == '127.0.0.1';
     final existingSession = _sessions[certFp];
     if (pairedPeer != null && existingSession != null) {
-      if (existingSession.conn.isRelayed) {
+      final existingIsUsb =
+          existingSession.remoteIp == '127.0.0.1' && !existingSession.conn.isRelayed;
+      if (existingSession.conn.isRelayed || (incomingIsUsb && !existingIsUsb)) {
         await existingSession.conn.close();
         _sessions.remove(certFp);
       } else {
@@ -1321,10 +1448,9 @@ class SyncEngine {
       isPaired: pairedPeer != null,
     );
 
-    session.frameSub = conn.frames.listen(
+    conn.attachMessageHandler(
       (frame) => unawaited(_handleSessionFrame(session, frame)),
-      onDone: () => _handleSessionClosed(session),
-      onError: (_) => _handleSessionClosed(session),
+      onClosed: () => _handleSessionClosed(session),
     );
 
     if (pairedPeer != null) {
@@ -1332,23 +1458,32 @@ class SyncEngine {
       session.status = SessionStatus.syncing;
       _reconnectBackoffIdx = 0;
 
-      // Remember latest working IP & port for instant rung-1 reconnect next time.
-      final isTailscale = remoteIp.startsWith('100.');
-      await repository.updatePeerAddress(
-        deviceId: certFp,
-        ip: remoteIp,
-        port: announcedPort,
-        isTailscale: isTailscale,
-      );
+      // Remember latest working LAN/Tailscale IP (never overwrite with USB 127.0.0.1!).
+      if (remoteIp != '127.0.0.1') {
+        final isTailscale = remoteIp.startsWith('100.');
+        await repository.updatePeerAddress(
+          deviceId: certFp,
+          ip: remoteIp,
+          port: announcedPort,
+          isTailscale: isTailscale,
+        );
+      }
       if (protoVersion > pairedPeer.highestProtoVersion) {
         await repository.updatePeerHighestProto(certFp, protoVersion);
       }
 
       await repository.logDiagnostic(
-        'transport',
-        'Connected to $name',
-        detail: '$remoteIp:$announcedPort (TLS pinned, TCP_NODELAY)',
+        remoteIp == '127.0.0.1' ? 'usb' : 'transport',
+        remoteIp == '127.0.0.1'
+            ? 'Connected to $name via USB Wired Turbo'
+            : 'Connected to $name',
+        detail: remoteIp == '127.0.0.1'
+            ? 'USB cable tunnel (<1 ms RTT, full speed)'
+            : '$remoteIp:$announcedPort (TLS pinned, TCP_NODELAY)',
       );
+      if (remoteIp == '127.0.0.1') {
+        _emitToast('USB Wired Turbo active with $name (<1 ms)');
+      }
 
       // Catch-up check (Syncthing epochId + maxSeq pattern).
       if (peerEpochId != null) {
@@ -1631,6 +1766,25 @@ class SyncEngine {
           await fileTransfers.cancelTransfer(tid);
         }
         break;
+
+      case MsgType.remoteStart:
+        await remote.handleRemoteStart(
+          peerDeviceId: session.deviceId,
+          msg: msg,
+        );
+        break;
+
+      case MsgType.remoteStop:
+        await remote.stopAll(notifyPeer: false);
+        break;
+
+      case MsgType.remoteInput:
+        await remote.handleRemoteInput(msg);
+        break;
+
+      case MsgType.remoteStatus:
+        remote.handleRemoteStatus(msg);
+        break;
     }
   }
 
@@ -1839,6 +1993,8 @@ class SyncEngine {
     }
     _sessions.clear();
     await discovery.stop();
+    await usbTunnel.dispose();
+    await remote.dispose();
     await fileTransfers.dispose();
     await transport.stopServer();
     await _stateController.close();

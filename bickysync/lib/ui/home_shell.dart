@@ -13,6 +13,7 @@ import 'screens/diagnostics_screen.dart';
 import 'screens/files_screen.dart';
 import 'screens/notes_screen.dart';
 import 'screens/pair_screen.dart';
+import 'screens/remote_screen.dart';
 import 'screens/settings_screen.dart';
 import 'theme.dart';
 
@@ -89,6 +90,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final pages = [
       DashboardScreen(onNavigate: (i) => setState(() => _selectedIndex = i)),
       const FilesScreen(),
+      const RemoteScreen(),
       const NotesScreen(),
       const PairScreen(),
       const DiagnosticsScreen(),
@@ -152,6 +154,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   label: Text('Files'),
                 ),
                 NavigationRailDestination(
+                  icon: Icon(Icons.phonelink_outlined),
+                  selectedIcon: Icon(Icons.phonelink_rounded),
+                  label: Text('Remote'),
+                ),
+                NavigationRailDestination(
                   icon: Icon(Icons.sticky_note_2_outlined),
                   selectedIcon: Icon(Icons.sticky_note_2_rounded),
                   label: Text('Notes'),
@@ -184,6 +191,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final mobileTitles = [
       'BickySync',
       'Files',
+      'Remote Control',
       'Notes',
       'Pair Device',
       'Diagnostics',
@@ -251,6 +259,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             icon: Icon(Icons.folder_copy_outlined),
             selectedIcon: Icon(Icons.folder_copy_rounded),
             label: 'Files',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.phonelink_outlined),
+            selectedIcon: Icon(Icons.phonelink_rounded),
+            label: 'Remote',
           ),
           NavigationDestination(
             icon: Icon(Icons.sticky_note_2_outlined),

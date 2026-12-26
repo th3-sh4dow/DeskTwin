@@ -36,6 +36,13 @@ class MsgType {
 
   // Auxiliary bulk connection binding
   static const String bulkAuth = 'bulk_auth';
+
+  // Remote screen monitoring & control (control channel signals + bulk JPEG stream)
+  static const String remoteStart = 'remote_start';
+  static const String remoteStop = 'remote_stop';
+  static const String remoteInput = 'remote_input';
+  static const String remoteStatus = 'remote_status';
+  static const String remoteBulkAuth = 'remote_bulk_auth';
 }
 
 /// Small explicit error vocabulary mapped to user-friendly guidance.

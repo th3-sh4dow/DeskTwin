@@ -68,9 +68,12 @@ class RawTlsTcpTransport implements PeerTransport {
           candidatePort,
           ctx,
           shared: false,
-          // Always accept client cert in TLS so BOTH peers cryptographically
-          // prove identity inside TLS (mutual TLS with app-level pinning).
-          requestClientCertificate: true,
+          // Note: dart:io SecureServerSocket has no `onBadCertificate` callback for
+          // self-signed client certs (throws CERTIFICATE_VERIFY_FAILED silently).
+          // Instead, TLS 1.3 encrypts the link with the server's pinned cert, and
+          // client identity is cryptographically verified inside TLS via ECDSA
+          // challenge-response bound to the client's self-signed cert fingerprint.
+          requestClientCertificate: false,
           requireClientCertificate: false,
         );
         _boundPort = candidatePort;

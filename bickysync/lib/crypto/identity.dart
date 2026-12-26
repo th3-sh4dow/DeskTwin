@@ -65,6 +65,56 @@ class DeviceIdentity {
     return match?.group(1)?.trim();
   }
 
+  /// Signs a challenge string with this device's ECDSA secp256r1 private key.
+  /// Used inside TLS 1.3 so dart:io servers (which lack `onBadCertificate`)
+  /// still get cryptographic mutual proof of client identity.
+  String signChallenge(String challenge) {
+    final privKey = CryptoUtils.ecPrivateKeyFromPem(privateKeyPem);
+    final sig = CryptoUtils.ecSign(
+      privKey,
+      Uint8List.fromList(utf8.encode(challenge)),
+      algorithmName: 'SHA-256/ECDSA',
+    );
+    return '${sig.r.toRadixString(16)}:${sig.s.toRadixString(16)}';
+  }
+
+  /// Verifies that `sigHex` was produced by the private key matching `certPem`.
+  static bool verifyChallenge({
+    required String certPem,
+    required String challenge,
+    required String sigHex,
+  }) {
+    try {
+      final parts = sigHex.split(':');
+      if (parts.length != 2) return false;
+      final r = BigInt.parse(parts[0], radix: 16);
+      final s = BigInt.parse(parts[1], radix: 16);
+      final sig = ECSignature(r, s);
+      final x509 = X509Utils.x509CertificateFromPem(certPem);
+      final spkiHex = x509.tbsCertificate?.subjectPublicKeyInfo.bytes;
+      if (spkiHex == null || spkiHex.isEmpty) return false;
+      final spkiBytes = _hexToBytes(spkiHex);
+      final pubKey = CryptoUtils.ecPublicKeyFromDerBytes(spkiBytes);
+      return CryptoUtils.ecVerify(
+        pubKey,
+        Uint8List.fromList(utf8.encode(challenge)),
+        sig,
+        algorithm: 'SHA-256/ECDSA',
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Uint8List _hexToBytes(String hex) {
+    final clean = hex.replaceAll(RegExp(r'[^0-9a-fA-F]'), '');
+    final out = Uint8List(clean.length ~/ 2);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = int.parse(clean.substring(i * 2, i * 2 + 2), radix: 16);
+    }
+    return out;
+  }
+
   /// Generates a fresh cryptographic random 64-bit hex epoch ID (Syncthing index_id pattern).
   static String generateEpochId() {
     final rng = Random.secure();
