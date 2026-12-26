@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/constants.dart';
 import '../core/formatters.dart';
 import '../engine/file_transfer_manager.dart';
 import '../platform/file_opener.dart';
@@ -72,6 +73,63 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         );
     });
+    unawaited(_maybeShowWelcomeStarDialog());
+  }
+
+  Future<void> _maybeShowWelcomeStarDialog() async {
+    await Future<void>.delayed(const Duration(milliseconds: 1400));
+    if (!mounted) return;
+    final repo = ref.read(repositoryProvider);
+    final seen = await repo.getSetting('star_prompt_shown');
+    if (seen == '1' || !mounted) return;
+    await repo.setSetting('star_prompt_shown', '1');
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const AppMark(size: 36),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Welcome to DeskTwin',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  Text(
+                    'Built by ${SyncConstants.authorName} (${SyncConstants.authorHandle}) · MIT Open Source',
+                    style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondary,
+                        fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Pair once to beam files, clipboard, notes, and remote screen control over USB Wired Turbo, LAN, or E2E Relay.\n\nIf DeskTwin saves you time, please give it a ⭐ on GitHub so more people can find it!',
+          style: TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Maybe later'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              FileOpener.openUrl(SyncConstants.githubRepoUrl);
+            },
+            icon: const Icon(Icons.star_rounded, size: 18),
+            label: const Text('Star on GitHub'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override

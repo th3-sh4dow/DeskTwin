@@ -94,7 +94,7 @@ BEGIN
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "DeskTwin" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Bicky (@th3-sh4dow). MIT License." "\0"
-            VALUE "OriginalFilename", "bickysync.exe" "\0"
+            VALUE "OriginalFilename", "DeskTwin.exe" "\0"
             VALUE "ProductName", "DeskTwin" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
