@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -178,6 +179,11 @@ class FramedTlsConnection implements FramedChannel {
         try {
           final decoded = _decoder.addBytes(data);
           for (final frame in decoded) {
+            if (_activeHandler != null) {
+              _activeHandler!(frame);
+            } else {
+              _pendingFrames.addLast(frame);
+            }
             if (!_framesController.isClosed) {
               _framesController.add(frame);
             }
@@ -200,6 +206,7 @@ class FramedTlsConnection implements FramedChannel {
         if (!_framesController.isClosed) {
           _framesController.close();
         }
+        _onClosed?.call();
       },
       cancelOnError: true,
     );
@@ -210,9 +217,56 @@ class FramedTlsConnection implements FramedChannel {
   final int maxFrameBytes;
   final FrameDecoder _decoder;
   final StreamController<DecodedFrame> _framesController =
-      StreamController<DecodedFrame>.broadcast();
+      StreamController<DecodedFrame>();
+  final Queue<DecodedFrame> _pendingFrames = Queue<DecodedFrame>();
+  void Function(DecodedFrame frame)? _activeHandler;
+  void Function()? _onClosed;
   StreamSubscription<Uint8List>? _subscription;
   bool _closed = false;
+
+  /// Attaches a lossless frame handler and IMMEDIATELY drains any buffered frames
+  /// that arrived on ultra-fast USB (<1 ms RTT) or LAN before handler attachment!
+  void attachMessageHandler(
+    void Function(DecodedFrame frame) onFrame, {
+    void Function()? onClosed,
+  }) {
+    _activeHandler = onFrame;
+    _onClosed = onClosed;
+    while (_pendingFrames.isNotEmpty) {
+      onFrame(_pendingFrames.removeFirst());
+    }
+    if (_closed && onClosed != null) {
+      onClosed();
+    }
+  }
+
+  /// Waits for the very next frame losslessly (never drops subsequent frames!).
+  Future<DecodedFrame> nextFrame({required Duration timeout}) {
+    if (_pendingFrames.isNotEmpty) {
+      return Future.value(_pendingFrames.removeFirst());
+    }
+    final completer = Completer<DecodedFrame>();
+    final prevHandler = _activeHandler;
+    Timer? timer;
+    timer = Timer(timeout, () {
+      if (!completer.isCompleted) {
+        _activeHandler = prevHandler;
+        completer.completeError(
+          TimeoutException('Timed out waiting for TLS frame', timeout),
+        );
+      }
+    });
+    _activeHandler = (DecodedFrame frame) {
+      if (!completer.isCompleted) {
+        timer?.cancel();
+        _activeHandler = prevHandler;
+        completer.complete(frame);
+      } else {
+        _pendingFrames.addLast(frame);
+      }
+    };
+    return completer.future;
+  }
 
   @override
   Stream<DecodedFrame> get frames => _framesController.stream;
@@ -268,5 +322,6 @@ class FramedTlsConnection implements FramedChannel {
     if (!_framesController.isClosed) {
       await _framesController.close();
     }
+    _onClosed?.call();
   }
 }

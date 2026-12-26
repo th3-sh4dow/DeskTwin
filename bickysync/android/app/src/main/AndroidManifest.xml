@@ -8,6 +8,7 @@
     <!-- Always-on encrypted sync link (specialUse — NOT dataSync, per Android 15 rules) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -53,6 +54,25 @@
         </service>
 
         <!-- Note: RebootReceiver is already declared by flutter_foreground_task's merged manifest -->
+
+        <!-- MediaProjection FGS required by Android 14+ when sharing phone screen with PC -->
+        <service
+            android:name=".ScreenCaptureService"
+            android:foregroundServiceType="mediaProjection"
+            android:exported="false" />
+
+        <!-- Optional AccessibilityService for PC -> Phone touch & Back/Home/Recents control -->
+        <service
+            android:name=".BickySyncRemoteService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_accessibility_service" />
+        </service>
 
         <!-- FileProvider for safe 1-tap Open File on Android 14+ -->
         <provider

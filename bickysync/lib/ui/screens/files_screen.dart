@@ -112,7 +112,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
                     const SizedBox(height: 4),
                     Text(
                       hasLive
-                          ? 'Streams over dedicated bulk TLS channel · 128 KB chunks · SHA-256 verified'
+                          ? 'Streams over dedicated bulk TLS channel · 256–512 KB chunks · SHA-256 verified'
                           : 'Connect a paired device first — transfers start automatically with zero setup',
                       style: const TextStyle(
                         color: AppTheme.textSecondary,

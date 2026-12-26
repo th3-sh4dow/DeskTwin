@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">Allows your paired PC in BickySync to tap, swipe, and press Back/Home/Recents when you start Phone Remote Control.</string>
+</resources>

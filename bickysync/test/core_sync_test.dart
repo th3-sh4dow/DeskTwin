@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:basic_utils/basic_utils.dart';
 import 'package:bickysync/core/hlc.dart';
 import 'package:bickysync/core/latency_stats.dart';
 import 'package:bickysync/crypto/identity.dart';
@@ -189,6 +190,58 @@ void main() {
       );
       expect(s1.length, 64);
       expect(s1, s2);
+    });
+  });
+
+  group('ECDSA challenge-response inside TLS 1.3', () {
+    DeviceIdentity makeIdentity(String cn) {
+      final pair = CryptoUtils.generateEcKeyPair(curve: 'prime256v1');
+      final privKey = pair.privateKey as ECPrivateKey;
+      final pubKey = pair.publicKey as ECPublicKey;
+      final csr = X509Utils.generateEccCsrPem({'CN': cn, 'O': 'BickySync'}, privKey, pubKey);
+      final certPem = X509Utils.generateSelfSignedCertificate(privKey, csr, 365);
+      final keyPem = CryptoUtils.encodeEcPrivateKeyToPem(privKey);
+      final fp = DeviceIdentity.fingerprintFromPem(certPem);
+      return DeviceIdentity(
+        deviceId: fp,
+        certPem: certPem,
+        privateKeyPem: keyPem,
+        certFingerprintHex: fp,
+        epochId: DeviceIdentity.generateEpochId(),
+      );
+    }
+
+    test('verifies valid signature and rejects tampered challenge or wrong cert', () {
+      final alice = makeIdentity('alice');
+      final bob = makeIdentity('bob');
+
+      final sig = alice.signChallenge(bob.certFingerprintHex);
+      expect(
+        DeviceIdentity.verifyChallenge(
+          certPem: alice.certPem,
+          challenge: bob.certFingerprintHex,
+          sigHex: sig,
+        ),
+        isTrue,
+      );
+      // Tampered challenge must fail
+      expect(
+        DeviceIdentity.verifyChallenge(
+          certPem: alice.certPem,
+          challenge: '${bob.certFingerprintHex}x',
+          sigHex: sig,
+        ),
+        isFalse,
+      );
+      // Wrong cert must fail
+      expect(
+        DeviceIdentity.verifyChallenge(
+          certPem: bob.certPem,
+          challenge: bob.certFingerprintHex,
+          sigHex: sig,
+        ),
+        isFalse,
+      );
     });
   });
 }

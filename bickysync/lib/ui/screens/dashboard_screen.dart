@@ -154,7 +154,7 @@ class DashboardScreen extends ConsumerWidget {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => onNavigate(4),
+                        onPressed: () => onNavigate(5),
                         child: const Text('Details'),
                       ),
                     ],
@@ -197,24 +197,32 @@ class DashboardScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Text(
-                      hasLive
-                          ? (primary?.isRelayed == true
-                              ? 'CONNECTED • CLOUDFLARE RELAY (E2E)'
-                              : 'CONNECTED • LAN DIRECT TLS')
-                          : 'WAITING FOR PAIRED DEVICE',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.0,
-                        color: hasLive
-                            ? (primary?.isRelayed == true
-                                ? AppTheme.accentCyan
-                                : AppTheme.accent)
-                            : AppTheme.textSecondary,
+                    Expanded(
+                      child: Text(
+                        hasLive
+                            ? (primary?.isUsb == true
+                                ? 'CONNECTED • USB TURBO'
+                                : (primary?.isRelayed == true
+                                    ? 'CONNECTED • CLOUDFLARE RELAY'
+                                    : 'CONNECTED • LAN DIRECT'))
+                            : 'WAITING FOR PAIRED DEVICE',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                          color: hasLive
+                              ? (primary?.isUsb == true
+                                  ? const Color(0xFF34D399)
+                                  : (primary?.isRelayed == true
+                                      ? AppTheme.accentCyan
+                                      : AppTheme.accent))
+                              : AppTheme.textSecondary,
+                        ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     if (snap != null)
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -251,11 +259,13 @@ class DashboardScreen extends ConsumerWidget {
                 const SizedBox(height: 6),
                 Text(
                   hasLive && primary != null
-                      ? (primary.isRelayed
-                          ? 'WSS port 443 · AES-256-GCM zero-knowledge relay (campus/remote safe)'
-                          : '${primary.remoteIp}:${primary.remotePort} · '
-                              'TCP_NODELAY control + dedicated bulk channel')
-                      : 'Pair once with QR or tap a discovered device — after that it reconnects automatically with zero setup.',
+                      ? (primary.isUsb
+                          ? 'USB cable TLS 1.3 · Max speed files & smooth 24 FPS remote control (zero Wi-Fi used)'
+                          : (primary.isRelayed
+                              ? 'WSS port 443 · AES-256-CTR + HMAC-SHA256 relay (campus/remote safe)'
+                              : '${primary.remoteIp}:${primary.remotePort} · '
+                                  'TCP_NODELAY control + dedicated bulk channel'))
+                      : 'Pair once with QR or 6-char code — auto-upgrades USB Cable > LAN Direct > Cloudflare Relay.',
                   style: const TextStyle(
                     color: AppTheme.textSecondary,
                     fontSize: 13,
@@ -331,7 +341,7 @@ class DashboardScreen extends ConsumerWidget {
                 color: AppTheme.accent,
                 onTap: () async {
                   if (!hasLive) {
-                    onNavigate(3);
+                    onNavigate(4);
                     return;
                   }
                   final result = await FilePicker.pickFiles(
@@ -360,7 +370,7 @@ class DashboardScreen extends ConsumerWidget {
                 title: 'Pair Device',
                 subtitle: 'QR or 6-digit code',
                 color: const Color(0xFFA78BFA),
-                onTap: () => onNavigate(3),
+                onTap: () => onNavigate(4),
               ),
               _QuickActionCard(
                 icon: Icons.radar_rounded,
@@ -472,7 +482,7 @@ class DashboardScreen extends ConsumerWidget {
                         ),
                         const Spacer(),
                         TextButton(
-                          onPressed: () => onNavigate(2),
+                          onPressed: () => onNavigate(3),
                           child: const Text('Open'),
                         ),
                       ],
@@ -504,7 +514,7 @@ class DashboardScreen extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 12),
                           ),
-                          onTap: () => onNavigate(2),
+                          onTap: () => onNavigate(3),
                         ),
                       ),
                   ],

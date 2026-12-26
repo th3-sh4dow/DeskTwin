@@ -6,8 +6,10 @@ import '../data/database.dart';
 import '../data/repositories.dart';
 import '../discovery/udp_announcer.dart';
 import '../engine/file_transfer_manager.dart';
+import '../engine/remote_session_manager.dart';
 import '../engine/sync_engine.dart';
 import '../platform/android_service.dart';
+import '../platform/usb_tunnel.dart';
 import '../platform/windows_tray.dart';
 
 /// Singleton app dependencies wired in main.dart via ProviderScope overrides.
@@ -71,6 +73,18 @@ final pendingFileOffersProvider =
   final ft = ref.watch(syncEngineProvider).fileTransfers;
   yield ft.pendingOffers;
   yield* ft.pendingOffersStream;
+});
+
+final remoteStateProvider = StreamProvider<RemoteState>((ref) async* {
+  final rm = ref.watch(syncEngineProvider).remote;
+  yield rm.state;
+  yield* rm.stateStream;
+});
+
+final usbTunnelStatusProvider = StreamProvider<UsbTunnelStatus>((ref) async* {
+  final usb = ref.watch(syncEngineProvider).usbTunnel;
+  yield usb.status;
+  yield* usb.statusStream;
 });
 
 final rejectedAttemptsProvider = StreamProvider<List<RejectedAttempt>>((ref) {

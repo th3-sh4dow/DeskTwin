@@ -15,10 +15,12 @@ class SyncConstants {
     'notes.v1',
     'clipboard.v1',
     'files.v1',
+    'remote.v1',
   ];
 
   // Network ports (default TCP steps up if busy; actual port is announced)
   static const int defaultControlPort = 53318;
+  static const int usbForwardPort = 53328;
   static const int maxPortStep = 10;
   static const int discoveryUdpPort = 53319;
   static const String multicastGroupIpv4 = '224.0.0.167';
@@ -26,7 +28,7 @@ class SyncConstants {
 
   // Framing safety caps
   static const int maxControlFrameBytes = 4 * 1024 * 1024; // 4 MiB
-  static const int maxBulkFrameBytes = 2 * 1024 * 1024; // 2 MiB
+  static const int maxBulkFrameBytes = 4 * 1024 * 1024; // 4 MiB (supports files & HD JPEG frames)
 
   // File transfer (bulk channel — tuned for real LAN & Cloudflare WSS throughput)
   static const int fileChunkBytes = 512 * 1024; // 512 KiB on direct LAN TLS-TCP
