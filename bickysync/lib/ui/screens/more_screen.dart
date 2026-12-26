@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants.dart';
+import '../../platform/file_opener.dart';
 import '../../providers/app_providers.dart';
 import '../navigation.dart';
 import '../theme.dart';
@@ -99,7 +101,56 @@ class MoreScreen extends ConsumerWidget {
           subtitle: 'Device name, clipboard, storage, relay and paired devices',
           onTap: () => onOpen(AppDestination.settings),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
+        AppCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const GlyphTile(
+                    icon: Icons.star_rounded,
+                    color: AppTheme.warning,
+                    size: 38,
+                    iconSize: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Built by ${SyncConstants.authorName} (${SyncConstants.authorHandle})',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Open source (MIT) · Star the repo on GitHub!',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.tonalIcon(
+                  onPressed: () =>
+                      FileOpener.openUrl(SyncConstants.githubRepoUrl),
+                  icon: const Icon(Icons.star_rounded, size: 18),
+                  label: const Text('Star DeskTwin on GitHub'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [

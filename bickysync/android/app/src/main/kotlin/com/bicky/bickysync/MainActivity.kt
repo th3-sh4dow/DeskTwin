@@ -77,6 +77,22 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(openLocalFolder(path))
                     }
+                    "openUrl" -> {
+                        val url = call.argument<String>("url")
+                        if (url.isNullOrBlank()) {
+                            result.success("Invalid URL")
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(intent)
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.success("Could not open link: ${e.message}")
+                        }
+                    }
                     "notifyFileReceived" -> {
                         val fileName = call.argument<String>("fileName") ?: "File"
                         val filePath = call.argument<String>("path") ?: ""

@@ -71,4 +71,27 @@ class FileOpener {
 
     return null;
   }
+
+  static Future<String?> openUrl(String url) async {
+    if (url.trim().isEmpty) return 'URL unavailable';
+    if (Platform.isWindows) {
+      try {
+        await Process.run('cmd', <String>['/c', 'start', '', url]);
+        return null;
+      } catch (e) {
+        return 'Could not open link: $e';
+      }
+    }
+    if (Platform.isAndroid) {
+      try {
+        return await _androidChannel.invokeMethod<String>(
+          'openUrl',
+          <String, String>{'url': url},
+        );
+      } catch (e) {
+        return 'Could not open link: $e';
+      }
+    }
+    return null;
+  }
 }

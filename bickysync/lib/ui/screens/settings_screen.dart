@@ -4,8 +4,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants.dart';
 import '../../core/formatters.dart';
 import '../../data/database.dart';
+import '../../platform/file_opener.dart';
 import '../../providers/app_providers.dart';
 import '../theme.dart';
 import '../widgets/app_ui.dart';
@@ -396,6 +398,48 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ],
                       ],
                     ),
+            ),
+            const SizedBox(height: 16),
+            _SettingsCard(
+              icon: Icons.code_rounded,
+              color: AppTheme.accent,
+              title: 'Open Source & Author',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Built by ${SyncConstants.authorName} (${SyncConstants.authorHandle}) · MIT License',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Enjoying DeskTwin? Star the repository on GitHub so more people can discover it!',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () =>
+                            FileOpener.openUrl(SyncConstants.githubRepoUrl),
+                        icon: const Icon(Icons.star_rounded, size: 18),
+                        label: const Text('Star on GitHub'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            FileOpener.openUrl(SyncConstants.githubRepoUrl),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: const Text('th3-sh4dow/DeskTwin'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 24),
             Row(

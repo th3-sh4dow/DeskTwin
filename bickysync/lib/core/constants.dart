@@ -7,6 +7,9 @@ class SyncConstants {
 
   // App identity
   static const String appName = 'DeskTwin';
+  static const String authorName = 'Bicky';
+  static const String authorHandle = '@th3-sh4dow';
+  static const String githubRepoUrl = 'https://github.com/th3-sh4dow/DeskTwin';
   static const int protocolVersion = 1;
   static const int minSupportedProtocolVersion = 1;
 

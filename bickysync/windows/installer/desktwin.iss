@@ -4,7 +4,7 @@
 
 #define MyAppName "DeskTwin"
 #define MyAppVersion "4.0.0"
-#define MyAppPublisher "DeskTwin"
+#define MyAppPublisher "Bicky (@th3-sh4dow)"
 #define MyAppURL "https://github.com/th3-sh4dow/DeskTwin"
 #define MyAppExeName "bickysync.exe"
 #define ReleaseDir "..\..\build\windows\x64\runner\Release"

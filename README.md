@@ -29,6 +29,25 @@ irm https://github.com/th3-sh4dow/DeskTwin/releases/latest/download/DeskTwin-Set
 2. Open **DeskTwin → Pair** and pair once via **QR code** or the **6-character code** (auto-upgrades **USB Wired Turbo `<1 ms` > LAN Direct > Cloudflare Relay**).
 3. *(Optional for PC → Phone touch control)* Enable **Settings → Accessibility → Installed apps → DeskTwin** once.
 
+## Quick Install
+
+Download the latest builds from [**GitHub Releases (`v4.0.0`)**](https://github.com/th3-sh4dow/DeskTwin/releases/latest):
+
+### 1. Windows (`DeskTwin-Setup-v4.0.0.exe`)
+1. Download **`DeskTwin-Setup-v4.0.0.exe`** and run it.
+2. Pick any install folder, keep **Desktop Shortcut** and **Start automatically in background (System Tray)** checked, and click **Install**.
+3. DeskTwin runs silently in your **System Tray** on every Windows login (`--background`) — closing the window minimizes it to the tray, and double-clicking the Desktop icon brings it back up.
+
+*(Or install in one PowerShell command:)*
+```powershell
+irm https://github.com/th3-sh4dow/DeskTwin/releases/latest/download/DeskTwin-Setup-v4.0.0.exe -OutFile "$env:TEMP\DeskTwin-Setup.exe"; Start-Process "$env:TEMP\DeskTwin-Setup.exe" -Wait
+```
+
+### 2. Android (`DeskTwin-v4.0.0-android-release.apk`)
+1. Download **`DeskTwin-v4.0.0-android-release.apk`** on your phone and tap to install *(or via ADB: `adb install -r -g DeskTwin-v4.0.0-android-release.apk`)*.
+2. Open **DeskTwin → Pair** and pair once via **QR code** or the **6-character code** (auto-upgrades **USB Wired Turbo `<1 ms` > LAN Direct > Cloudflare Relay**).
+3. *(Optional for PC → Phone touch control)* Enable **Settings → Accessibility → Installed apps → DeskTwin** once.
+
 ## Repository Structure
 - [`bickysync/`](bickysync/) — Flutter app (Windows desktop + Android)
   - Raw **TLS-TCP** dual-channel transport (`control` with `TCP_NODELAY` + dedicated `bulk` channel)
